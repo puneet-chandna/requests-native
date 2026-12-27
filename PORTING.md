@@ -398,25 +398,22 @@ Otherwise dispatch through the Python compatibility implementation.
 
 Admission runs in one of two modes:
 
-- **Default.** The exact built-in facade is proven once, when the adapter is
-  registered. Each request then re-checks only cheap dispatch facts: the exact
-  adapter and prepared-request types, no visible adapter method override, the
-  stock prepared-request attribute hook, and the identity of every method,
-  module global, exception global, URL helper and URL helper sequence the
-  native path calls into or replaces. A changed identity still selects the
-  Python compatibility path; the recursive walk over class dictionaries,
-  function cells and nested mappings does not run per request.
-- **Strict.** Setting `REQUESTS_NATIVE_STRICT_ADMISSION` to a truthy value (or
-  the private `_set_strict_admission_trial` switch) restores the exhaustive
-  per-request walk described by the rules above, including the recursive
-  behavior proofs, the class-dictionary and module-dictionary comparisons, and
-  the `Retry` instance-shadow scan. The differential tests that pin that
-  contract request strict mode explicitly through the `strict_admission`
-  fixture.
+- **Default.** Each request compares the identity of everything the native path
+  depends on with what was recorded at registration: adapter methods, module
+  and exception globals, URL helpers and sequences, the attributes of every
+  involved class (pool managers, pools, connections, `Retry` and their bases),
+  and the entries of the live pool manager and retry objects. Replacing,
+  adding, removing or shadowing any of them selects the Python path.
+- **Strict.** Setting `REQUESTS_NATIVE_STRICT_ADMISSION` to `1`, `true`, `yes`
+  or `on` (or the private `_set_strict_admission_trial` switch) also proves
+  that no recorded function or descriptor was mutated in place: `__code__`,
+  defaults, closure cells, attributes and annotations. It repeats the walk at
+  the start of admission. Tests of that contract request it through the
+  `strict_admission` fixture.
 
-Both modes keep the same manager, pool, retry, timeout, TLS, proxy, cookie and
-response behavior; they differ only in how much of the recorded proof is
-re-validated before Rust takes authority. Direct
+In-place mutation of an existing function or descriptor is therefore the one
+kind of customization the default mode does not detect. Both modes keep the same
+manager, pool, retry, timeout, TLS, proxy, cookie and response behavior. Direct
 calls to public adapter methods continue to use the visible urllib3 objects.
 Pickling omits Rust shadow state and recreates it lazily. `close()` clears both
 visible and Rust pool generations but does not make the adapter permanently
@@ -1075,7 +1072,7 @@ separate. The existing `v1.0.0-beta` archives and manifest retain their original
 `1.0.0b1` / `1.0.0-beta.1` identity:
 
 - the stable candidate Python distribution and Cargo package are
-  `requests-native` version `1.0.1`, the Python import stays
+  `requests-native` version `1.1.0`, the Python import stays
   `requests`, and `requests.__version__` stays `2.34.2` solely as the strict
   Requests compatibility baseline;
 - Python requirement, language/platform classifiers, dependencies, and the

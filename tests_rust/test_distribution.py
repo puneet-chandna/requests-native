@@ -45,7 +45,7 @@ PYTHONS = [
 SYSTEMS = ["ubuntu-22.04", "macos-latest", "windows-latest"]
 FROZEN_ORACLE_COMMIT = "69f84847045bef7a849cc994a26fe7ba8a169e95"
 PYTHON_DISTRIBUTION = "requests-native"
-PYTHON_DISTRIBUTION_VERSION = "1.0.1"
+PYTHON_DISTRIBUTION_VERSION = "1.1.0"
 ARTIFACT_STEM = f"requests_native-{PYTHON_DISTRIBUTION_VERSION}"
 COMPATIBILITY_VERSION = "2.34.2"
 BACKEND_NAME = "requests-native"
@@ -296,7 +296,7 @@ if os.environ["REQUESTS_EDITABLE"] == "1":
 else:
     assert not extension_source.is_relative_to(checkout), extension_source
 distribution = metadata.distribution("requests-native")
-assert distribution.version == "1.0.1"
+assert distribution.version == "1.1.0"
 assert distribution.version != requests.__version__
 assert requests.__all__ == (
     "ConnectionError", "ConnectTimeout", "HTTPError", "JSONDecodeError",
@@ -436,7 +436,7 @@ def test_project_metadata_declares_license_files_dependencies_and_extras() -> No
 
     workspace = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]
     assert workspace["authors"] == ["Puneet Chandna"]
-    assert workspace["version"] == "1.0.1"
+    assert workspace["version"] == "1.1.0"
     assert workspace["homepage"] == "https://github.com/puneet-chandna/requests-native"
     assert workspace["repository"] == workspace["homepage"]
     for crate, expected_name in (
@@ -2588,6 +2588,7 @@ def test_publication_performance_gate_rejects_a_different_baseline(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence = tmp_path / "performance-evidence"
     evidence.mkdir()
     for side in ("base", "candidate"):
@@ -2610,6 +2611,14 @@ def test_publication_performance_gate_rejects_a_different_baseline(
     assert (
         "The first stable release must use the immutable beta baseline" in result.stderr
     )
+
+
+def pin_first_stable_version(manifest: Path) -> None:
+    """Give a trial checkout the version ``publish.yml`` is pinned to."""
+    current = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]["version"]
+    text = manifest.read_text()
+    assert text.count(f'version = "{current}"') == 1
+    manifest.write_text(text.replace(f'version = "{current}"', 'version = "1.0.0"'))
 
 
 def test_release_performance_acceptance_preserves_evidence_and_fails_closed(
@@ -2688,6 +2697,7 @@ def _check_release_performance_acceptance(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence.mkdir(parents=True)
     sha = "a" * 40
     pairs = [

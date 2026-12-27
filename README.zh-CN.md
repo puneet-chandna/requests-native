@@ -16,21 +16,21 @@ Rust 开发者也可以直接使用同一核心提供的原生异步和阻塞客
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1">1.0.1 版本</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">1.1.0 版本</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">安装</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">问题反馈</a>
 
 </p>
 
-## Rust：稳定版 1.0.1
+## Rust：稳定版 1.1.0
 
-本次更新仅涉及文档和版本元数据，实现与 1.0.0 相同。
+本次发布降低了异步、阻塞和 Python 路径上每个请求的开销，公共 API 保持不变。
 
 请使用 **Rust 1.98.1 或更高版本**，并添加：
 
 ```toml
 [dependencies]
-requests-native = "1.0.1"
+requests-native = "1.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -66,10 +66,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 复用客户端即可复用其连接池。
 
-## Python：从源码安装改进后的 1.0.1
+## Python：从源码安装改进后的 1.1.0
 
 计划在未来几天内发布到 PyPI，目前正在完成发布配置。
-Python 发行包**尚未发布到 PyPI**；现在可以使用改进后的 `v1.0.1` 源码。
+Python 发行包**尚未发布到 PyPI**；现在可以使用改进后的 `v1.1.0` 源码。
 本次发布不包含稳定版 Python wheel。
 
 你需要 **CPython 3.10+**、Git、仓库固定的 **Rust 1.98.1** 工具链，
@@ -96,7 +96,7 @@ source .venv/bin/activate
 安装带版本标签的源码：
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.0.1"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
 ```
 
 使用熟悉的 API：
@@ -110,7 +110,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-发行包是 `requests-native` **1.0.1**；`import requests` 和
+发行包是 `requests-native` **1.1.0**；`import requests` 和
 `requests.__version__ == "2.34.2"` 保留了与 Requests 兼容的标识。
 
 **请与上游 `requests` 使用不同的环境。** 两个发行包占用相同的导入路径；
@@ -122,7 +122,7 @@ with requests.Session() as session:
 ## 性能
 
 对已发布的 1.0.0 Rust 核心进行了五组本地回环配对对比测量，每个原生客户端各有 16 项对应的工作负载。
-[1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1) 的运行时实现与之相同。
+[1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) 更改了运行时实现；以下数据针对 1.0.0，并非新的测量结果。
 
 | 原生客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 beta 版的吞吐量比值中位数 |
 | --- | --- | --- | --- | --- |

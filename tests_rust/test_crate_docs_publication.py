@@ -161,11 +161,17 @@ def test_docs_archive_inventory_is_bounded_and_regular(
             check.archive_contents(archive, "1.0.1")
 
 
-def test_docs_upload_protects_exact_source_and_exposes_token_only_after_validation(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("name", "validation"),
+    [
+        ("publish-crate-docs.yml", "verify_crate_docs_release.py"),
+        ("release-crate.yml", "sha256sum --check --strict"),
+    ],
+)
+def test_crate_upload_protects_exact_source_and_exposes_token_only_after_validation(
+    tmp_path: Path, name: str, validation: str
 ) -> None:
-    path = ROOT / ".github/workflows/publish-crate-docs.yml"
-    assert path.is_file(), "The dedicated protected documentation publisher is required"
+    path = ROOT / ".github/workflows" / name
     workflow = yaml.safe_load(path.read_text())
     assert set(workflow[True]) == {"workflow_dispatch"}
     assert workflow["permissions"] == {"contents": "read"}
@@ -183,10 +189,7 @@ def test_docs_upload_protects_exact_source_and_exposes_token_only_after_validati
     }
     assert upload["if"] == "${{ inputs.publish }}"
     assert "--locked --no-verify" in upload["run"] and "cargo test" not in upload["run"]
-    assert any(
-        "verify_crate_docs_release.py" in step.get("run", "")
-        for step in steps[: token[0]]
-    )
+    assert any(validation in step.get("run", "") for step in steps[: token[0]])
     assert all(
         step["with"]["persist-credentials"] is False
         for step in steps

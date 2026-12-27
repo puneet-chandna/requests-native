@@ -4,18 +4,34 @@ Release process
 ===============
 
 Requests Native releases belong to the independent rewrite, not PSF Requests.
-The current documentation patch aligns the Rust workspace and Python
-distribution metadata at ``1.0.1``, while retaining the implementation of
-published Rust core ``1.0.0``. The import compatibility version stays ``2.34.2``.
+The Rust workspace and Python distribution metadata are aligned at ``1.1.0``,
+which changes the runtime. The import compatibility version stays ``2.34.2``.
 Python publication is planned for the coming days while publishing setup is
-finalized. Source installation targets ``v1.0.1``; no complete stable Python
+finalized. Source installation targets ``v1.1.0``; no complete stable Python
 artifact set is qualified. The old beta remains a historical GitHub release.
 Stable Python metadata alone does not qualify registry publication.
 The installed Python import remains ``requests`` and ``requests.__version__`` remains
 ``2.34.2`` as the compatibility baseline.
 
-Documentation-only 1.0.1 publication
-------------------------------------
+Rust core publication
+---------------------
+
+``Publish Rust core release`` publishes the version recorded in ``Cargo.toml``.
+
+1. Merge the release commit to ``main`` after its checks pass and its
+   performance qualification has no confirmed native regression.
+2. From a clean checkout of that commit, run
+   ``cargo package -p requests-native --locked`` with ``SOURCE_DATE_EPOCH`` set
+   to the commit time, and record the SHA256 of the archive.
+3. Dispatch the workflow on ``main`` with that commit and digest and
+   ``publish`` enabled, then approve the protected ``crates-io`` deployment.
+
+The job repackages the commit, requires the reviewed digest, tests the
+extracted archive, and only then exposes the registry token. It verifies the
+public registry checksum afterwards. Tag the same commit once it succeeds.
+
+Documentation-only 1.0.1 publication (historical)
+-------------------------------------------------
 
 The documentation-patch route checks the clean release commit and package
 version ``1.0.1`` against the actual published ``1.0.0`` archive. Rust sources,
