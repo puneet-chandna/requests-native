@@ -395,8 +395,12 @@ fn current_generation_clean_eof_returns_idle_up_to_capacity_per_key() {
     assert_eq!(first_generation.idle.len(), 2);
 
     let current_generation = pool.generation_number(&first_key);
-    let first = pool.acquire(&shared(&first_key)).expect("first idle connection");
-    let second = pool.acquire(&shared(&first_key)).expect("second idle connection");
+    let first = pool
+        .acquire(&shared(&first_key))
+        .expect("first idle connection");
+    let second = pool
+        .acquire(&shared(&first_key))
+        .expect("second idle connection");
     assert_eq!(first.key(), &first_key);
     assert_eq!(first.generation(), current_generation);
     assert_eq!(first.terminal(), LeaseTerminal::Active);

@@ -30,7 +30,7 @@ use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
 use self::pool::{
     ConnectionLease, DirtyLeaseCause, IdentityKey, IdleConnection, Pool, PoolKey, ProxyKey,
@@ -1668,9 +1668,7 @@ impl Transport {
                 .finish_now(false);
         }
 
-        let lease = self
-            .connect_connection(key, authority, deadlines)
-            .await?;
+        let lease = self.connect_connection(key, authority, deadlines).await?;
         self.observe_pool_acquire(&lease);
         Ok(lease)
     }
@@ -1719,11 +1717,14 @@ impl Transport {
         };
         match self.task_owner.clone() {
             Some(owner) => {
-                let establishment = Arc::new(establishment);
-                let establishing = Arc::clone(&establishment);
-                owner
-                    .spawn(async move { establishing.establish().await })
+                // A caller that gives up drops the set, which aborts the
+                // establishment instead of leaving it to finish unobserved.
+                let mut establishing = JoinSet::new();
+                establishing.spawn_on(async move { establishment.establish().await }, &owner);
+                establishing
+                    .join_next()
                     .await
+                    .expect("establishment was spawned")
                     .map_err(Error::connection)?
             }
             None => establishment.establish().await,
@@ -1871,15 +1872,25 @@ impl Establishment {
                     #[cfg(test)]
                     self.establishment_checkpoint(EstablishmentStage::Http1)
                         .await;
-                    start_http1(stream, driver, connection_identity, self.task_owner.as_ref())
-                        .await?
+                    start_http1(
+                        stream,
+                        driver,
+                        connection_identity,
+                        self.task_owner.as_ref(),
+                    )
+                    .await?
                 }
                 None => {
                     #[cfg(test)]
                     self.establishment_checkpoint(EstablishmentStage::Http1)
                         .await;
-                    start_http1(stream, driver, connection_identity, self.task_owner.as_ref())
-                        .await?
+                    start_http1(
+                        stream,
+                        driver,
+                        connection_identity,
+                        self.task_owner.as_ref(),
+                    )
+                    .await?
                 }
             };
             match reservation {
@@ -1890,10 +1901,7 @@ impl Establishment {
                     reservation.promote(),
                 )),
                 None => Ok(ConnectionLease::new_with_session_runtime(
-                    key,
-                    generation,
-                    connection,
-                    None,
+                    key, generation, connection, None,
                 )),
             }
         };

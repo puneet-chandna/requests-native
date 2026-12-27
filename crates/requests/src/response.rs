@@ -177,13 +177,15 @@ impl Response {
 
     pub async fn bytes(self) -> Result<Bytes> {
         let mut body = self.into_body();
-        // A declared length is a reliable initial capacity: the body is either
-        // exactly that long or shorter, and one reservation avoids the growth
-        // reallocations of an initially empty buffer.
-        let mut collected = match body.expected_content_length {
-            Some(length) => BytesMut::with_capacity(length.min(usize::MAX as u64) as usize),
-            None => BytesMut::new(),
-        };
+        // The declared length spares small bodies their growth reallocations.
+        // It is the peer's claim, not a fact, so it never reserves more than a
+        // bounded amount before the bytes arrive.
+        let declared = body.expected_content_length.unwrap_or(0);
+        let mut collected = BytesMut::with_capacity(
+            usize::try_from(declared).map_or(MAX_BODY_RESERVATION, |declared| {
+                declared.min(MAX_BODY_RESERVATION)
+            }),
+        );
         while let Some(chunk) = poll_fn(|context| Pin::new(&mut body).poll_next(context)).await {
             collected.extend_from_slice(&chunk?);
         }
@@ -265,6 +267,9 @@ impl ResponseBodyDriver {
         }
     }
 }
+
+/// Most body capacity reserved on the strength of a declared length alone.
+const MAX_BODY_RESERVATION: usize = 256 * 1024;
 
 pub struct ResponseBody {
     source: Option<ResponseBodySource>,
@@ -360,6 +365,22 @@ impl ResponseBody {
                 self.disposition.decision() == Some(ResponseDecision::Reusable),
                 incomplete_body,
             );
+        }
+    }
+
+    /// Drop armed timers but keep their deadlines, so the next poll re-arms them
+    /// on whichever runtime performs it.
+    ///
+    /// A timer belongs to the runtime that first polled it. The blocking API
+    /// drives each read on the calling thread's own runtime, and a body can move
+    /// to another thread between reads.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn release_timers(&mut self) {
+        for deadline in [&mut self.read_deadline, &mut self.total_deadline]
+            .into_iter()
+            .flatten()
+        {
+            deadline.sleep = None;
         }
     }
 
