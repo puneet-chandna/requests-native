@@ -5,7 +5,7 @@
 Installing Requests Native
 ==========================
 
-The Rust core ``requests-native`` version ``1.1.0`` lowers per-request cost
+The Rust core ``requests-native`` version ``1.1.0`` lowers blocking request cost
 and keeps the public API of 1.0.0.
 PyPI publication is planned for the coming days; publishing setup is being
 finalized. The Python distribution is not published to PyPI yet. Install the

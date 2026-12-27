@@ -25,7 +25,7 @@ et la transmission en flux des corps de requêtes et de réponses.
 
 ## Rust : version stable 1.1.0
 
-Cette version réduit le coût par requête des chemins asynchrone, bloquant et Python. L'API publique ne change pas.
+Cette version réduit le coût par requête des chemins bloquant et Python. L'API publique ne change pas.
 
 Utilisez **Rust 1.98.1 ou une version plus récente** et ajoutez :
 

@@ -25,7 +25,7 @@ and streaming request and response bodies.
 
 ## Rust: stable 1.1.0
 
-This release lowers per-request cost in the async, blocking and Python paths. The public API is unchanged.
+This release lowers per-request cost in the blocking and Python paths. The public API is unchanged.
 
 Use **Rust 1.98.1 or newer** and add:
 

@@ -17,7 +17,7 @@ Can I install it from PyPI?
 
 Not yet. PyPI publication is planned for the coming days; publishing setup is
 being finalized. The Python distribution is not published to PyPI yet. The
-Rust core ``requests-native`` version ``1.1.0`` lowers per-request cost
+Rust core ``requests-native`` version ``1.1.0`` lowers blocking request cost
 and keeps the public API of 1.0.0. See
 `crates.io <https://crates.io/crates/requests-native>`_ and
 :ref:`install` for the Rust dependency and ``v1.1.0`` Python source.

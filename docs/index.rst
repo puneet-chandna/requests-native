@@ -3,7 +3,7 @@
 Requests Native
 ===============
 
-Rust core 1.1.0 lowers per-request cost and keeps the public API of 1.0.0. See `crates.io <https://crates.io/crates/requests-native>`_.
+Rust core 1.1.0 lowers blocking request cost and keeps the public API of 1.0.0. See `crates.io <https://crates.io/crates/requests-native>`_.
 The Python source is available from
 `v1.1.0 <https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0>`_.
 PyPI publication is planned for the coming days while publishing setup is

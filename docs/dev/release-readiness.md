@@ -1,6 +1,34 @@
 # Requests Native release status and readiness history
 
-@@110@@
+## 1.1.0 Rust core candidate
+
+Version 1.1.0 changes the runtime, so it was measured again: five complete
+`core` pairs on one Linux laptop on 2026-12-28, baseline v1.0.1
+(`3c689390cd906175eb17894856a7917f9c1618a0`) against
+`c6018ad85dd668f9615adde56666c6631200fdb4`, with 500 oracle and 3,000 native
+requests per case and eight warm-ups per worker.
+
+The result is **inconclusive**: 156 metrics passed, 39 were inconclusive and
+none showed a confirmed regression. Samples and CPU/RSS evidence are
+sufficient; oracle controls are unstable. The accepted-warning policy applies,
+without a parity or superiority claim.
+
+Median cost against 1.0.1 across the 16 cases of each surface:
+
+| Surface | Time per request | Allocated bytes | Peak RSS |
+| --- | --- | --- | --- |
+| Rust blocking | 0.89 | 0.50 | 0.92 |
+| Rust async | 0.99 | 0.99 | 1.05 |
+
+Blocking gains are largest for a single caller on a pooled connection
+(0.63–0.77). Async speed is unchanged. The Python layer is outside this scope.
+
+The [comparison](../../benchmarks/release-evidence/core-1.1.0-c6018ad-comparison.json)
+is committed. The ten raw reports belong in the GitHub release as
+`core-1.1.0-c6018ad.tar.gz`, SHA256
+`e4f9ebe3c9cc622c5d3b41b91a3180f7111d566f66c49234733f4bc5e7eae5e0`.
+Hosted CI could not run for this candidate; Linux checks ran locally, and
+Windows, macOS and PyPy were not tested.
 
 ## Documentation-only 1.0.1 patch (historical)
 

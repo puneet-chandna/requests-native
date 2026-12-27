@@ -25,7 +25,7 @@ y cuerpos de solicitud y respuesta en streaming.
 
 ## Rust: versión estable 1.1.0
 
-Esta versión reduce el coste por solicitud en las rutas asíncrona, bloqueante y de Python. La API pública no cambia.
+Esta versión reduce el coste por solicitud en las rutas bloqueante y de Python. La API pública no cambia.
 
 Usa **Rust 1.98.1 o posterior** y añade:
 
