@@ -808,38 +808,33 @@ def set_environ(env_name: str, value: str | None) -> Generator[None, None, None]
                 os.environ[env_name] = old_value
 
 
-_ENVIRONMENT_PROXIES_CACHE: (
-    tuple[int, tuple[tuple[str, str | None], ...], dict[str, str]] | None
-) = None
+_environment_proxies_cache: tuple[dict[Any, Any], dict[str, str]] | None = None
 
 
 def environment_proxies() -> dict[str, str]:
     """Return the environment proxies, reusing the previous scan.
 
     ``getproxies_environment()`` walks every environment variable, and one
-    request consults it more than once. The scan is reused while the entries it
-    reads are unchanged, so an added, removed or changed proxy variable (or a
-    changed ``REQUEST_METHOD``) still rebuilds it. Callers must not mutate the
-    returned mapping.
+    request consults it more than once. The scan is reused only while the whole
+    environment equals the one it was taken from, which is a single dictionary
+    comparison. An environment without the standard backing dictionary (for
+    example one a test replaced) is scanned every time. Callers must not mutate
+    the returned mapping.
 
     :rtype: dict
     """
-    global _ENVIRONMENT_PROXIES_CACHE
-    cache = _ENVIRONMENT_PROXIES_CACHE
-    if cache is not None:
-        size, watched, proxies = cache
-        if size == len(os.environ) and all(
-            os.environ.get(name) == value for name, value in watched
-        ):
-            return proxies
+    global _environment_proxies_cache
+    data = cast("dict[Any, Any] | None", getattr(os.environ, "_data", None))
+    if type(data) is not dict:
+        return getproxies_environment()
+    cache = _environment_proxies_cache
+    if cache is not None and cache[0] == data:
+        return cache[1]
+    snapshot = data.copy()
     proxies = getproxies_environment()
-    watched = tuple(
-        (name, os.environ.get(name))
-        for name in os.environ
-        if (len(name) > 5 and name[-6] == "_" and name[-5:].lower() == "proxy")
-        or name == "REQUEST_METHOD"
-    )
-    _ENVIRONMENT_PROXIES_CACHE = (len(os.environ), watched, proxies)
+    if snapshot == data:
+        # Not changed by another thread while it was scanned.
+        _environment_proxies_cache = (snapshot, proxies)
     return proxies
 
 
@@ -902,7 +897,7 @@ def should_bypass_proxies(url: str, no_proxy: str | None) -> bool:
         if no_proxy_arg is not None:
             bypass_proxies = dict(bypass_proxies, no=no_proxy_arg)
         try:
-            bypass = proxy_bypass_environment(hostname, bypass_proxies)
+            bypass = cast(bool, proxy_bypass_environment(hostname, bypass_proxies))
         except (TypeError, socket.gaierror):
             bypass = False
     else:

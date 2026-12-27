@@ -425,7 +425,7 @@ impl PythonCallContext {
             // completes; the interval is only a backstop that keeps Python
             // signal checks prompt.
             py.detach(|| wake.wait_timeout(WAKE_INTERVAL));
-            while let Ok(request) = actions.try_recv() {
+            if let Ok(request) = actions.try_recv() {
                 self.ensure_affinity(py)?;
                 let (action, reply) = request.into_parts();
                 let _ = reply.send(execute(py, action));
@@ -513,7 +513,7 @@ impl PythonCallContext {
             // completes; the interval is only a backstop that keeps Python
             // signal checks prompt.
             py.detach(|| wake.wait_timeout(WAKE_INTERVAL));
-            while let Ok(request) = actions.try_recv() {
+            if let Ok(request) = actions.try_recv() {
                 self.ensure_affinity(py)?;
                 let (action, reply) = request.into_parts();
                 match execute(py, action, &mut owner) {

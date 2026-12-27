@@ -201,13 +201,28 @@ def rust_public_trial():
         _TRIAL_STATE.depth = previous_depth
 
 
-def _is_exact_owner(owner: Any) -> bool:
-    from .adapters import _HTTP_ADAPTER_FACADE_TYPE
-    from .sessions import _SESSION_FACADE_TYPE
+_facade_types: tuple[type[Any], type[Any]] | None = None
 
-    return (
-        type(owner) is _SESSION_FACADE_TYPE or type(owner) is _HTTP_ADAPTER_FACADE_TYPE
-    )
+
+def _exact_facade_types() -> tuple[type[Any], type[Any]]:
+    """Return the adapter and session types, resolved once.
+
+    Both modules import this one, so they cannot be imported at load time, and
+    an import statement in every dispatch is a measurable share of a request.
+    """
+
+    global _facade_types
+    if _facade_types is None:
+        from .adapters import _HTTP_ADAPTER_FACADE_TYPE
+        from .sessions import _SESSION_FACADE_TYPE
+
+        _facade_types = (_HTTP_ADAPTER_FACADE_TYPE, _SESSION_FACADE_TYPE)
+    return _facade_types
+
+
+def _is_exact_owner(owner: Any) -> bool:
+    adapter_type, session_type = _exact_facade_types()
+    return type(owner) is session_type or type(owner) is adapter_type
 
 
 def _drop_generation(key: int, generation: int) -> bool:
@@ -389,8 +404,6 @@ def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
     if not _is_exact_owner(owner):
         return None
     key = id(owner)
-    from .adapters import _HTTP_ADAPTER_FACADE_TYPE
-
     with _REGISTRY_LOCK:
         if key in _OWNER_REGISTRATIONS:
             _OWNER_ACTIVITY_EPOCHS[key] = next(_ACTIVITY_EPOCHS)
@@ -400,7 +413,7 @@ def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
             return current
         generation = _next_generation()
         pool_generation = _next_generation()
-    if type(owner) is _HTTP_ADAPTER_FACADE_TYPE:
+    if type(owner) is _exact_facade_types()[0]:
         result = _register_adapter_reference(owner, key, generation, pool_generation)
         return result if isinstance(result, _FacadeEntry) else None
     reference = _new_reference(owner, key, generation)

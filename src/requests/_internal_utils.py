@@ -7,7 +7,7 @@ which depend on extremely few external helpers (such as compat)
 """
 
 import re
-
+from typing import cast
 from urllib.parse import ParseResult
 
 from .compat import builtin_str, urlparse
@@ -25,25 +25,28 @@ HEADER_VALIDATORS = {
 }
 
 
-_LAST_PARSED_URL: tuple[str, ParseResult] | None = None
+_last_parsed_url: tuple[str, ParseResult] | None = None
 
 
-def urlparse_cached(url: str) -> ParseResult:
+def urlparse_cached(url: str | None) -> ParseResult:
     """Return ``urlparse(url)``, reusing the parse of the same url string.
 
     One request consults its own url several times while it is prepared, sent
     and read back for cookies; those consults follow one another on the same
-    string, so the previous parse answers them. Only that exact string hits the
-    memo, and parse results are immutable.
+    string, so the previous parse answers them. Only an equal exact ``str`` hits
+    the memo, and parse results are immutable.
 
     :rtype: ParseResult
     """
-    global _LAST_PARSED_URL
-    memo = _LAST_PARSED_URL
+    global _last_parsed_url
+    if type(url) is not str:
+        # Bytes, None and str subclasses keep urlparse's own handling.
+        return cast(ParseResult, urlparse(url))
+    memo = _last_parsed_url
     if memo is not None and memo[0] == url:
         return memo[1]
     parsed = urlparse(url)
-    _LAST_PARSED_URL = (url, parsed)
+    _last_parsed_url = (url, parsed)
     return parsed
 
 

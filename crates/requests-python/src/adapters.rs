@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -9,11 +10,12 @@ use pyo3::PyTraverseError;
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyNameError, PyRuntimeError, PyStopIteration, PyTypeError, PyValueError};
 use pyo3::gc::PyVisit;
+use pyo3::intern;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{
     PyAny, PyBool, PyBytes, PyDict, PyFloat, PyFrozenSet, PyInt, PyList, PyModule, PySet, PyString,
-    PyTuple,
+    PyTuple, PyType,
 };
 use pyo3::wrap_pyfunction;
 use requests::adapters::{AdapterPool, AdapterResponse, AdapterResponseBody};
@@ -85,10 +87,10 @@ struct AdapterState {
     http_pool_classes_by_scheme: MappingProof,
     socks_pool_classes_by_scheme: Option<MappingProof>,
     key_fn_by_scheme: MappingProof,
-    methods: Vec<(String, BehaviorProof)>,
-    globals: Vec<(String, BehaviorProof)>,
-    url_helper_dependencies: Vec<(Py<PyDict>, String, BehaviorProof)>,
-    url_helper_sequences: Vec<(String, SequenceProof)>,
+    methods: Vec<(Py<PyString>, BehaviorProof)>,
+    globals: Vec<(Py<PyString>, BehaviorProof)>,
+    url_helper_dependencies: Vec<(Py<PyDict>, Py<PyString>, BehaviorProof)>,
+    url_helper_sequences: Vec<(Py<PyString>, SequenceProof)>,
     send_globals: Py<PyDict>,
     send_builtins: Py<PyDict>,
     parse_globals: Py<PyDict>,
@@ -102,7 +104,7 @@ enum GlobalLocation {
 }
 
 struct AdapterGlobalProof {
-    name: String,
+    name: Py<PyString>,
     location: GlobalLocation,
     value: Py<PyAny>,
     behavior: BehaviorProof,
@@ -149,22 +151,71 @@ struct ClosureCellProof {
     behavior: Option<BehaviorProof>,
 }
 
+/// Proofs of a container's values, in container order.
+struct Behaviors {
+    proofs: Vec<BehaviorProof>,
+    /// Positions the default walk descends into. Most values are functions or
+    /// constants, which their container's identity comparison settles, and
+    /// loading their proofs only to skip them would dominate the walk.
+    nested: Vec<usize>,
+}
+
+impl From<Vec<BehaviorProof>> for Behaviors {
+    fn from(proofs: Vec<BehaviorProof>) -> Self {
+        let nested = proofs
+            .iter()
+            .enumerate()
+            .filter(|(_, proof)| {
+                proof
+                    .details
+                    .as_ref()
+                    .is_some_and(|details| !details.is_settled_by_identity())
+            })
+            .map(|(position, _)| position)
+            .collect();
+        Self { proofs, nested }
+    }
+}
+
+impl Behaviors {
+    /// Verify the values' behavior after their container's identities matched.
+    fn are_pristine(&self, py: Python<'_>) -> PyResult<bool> {
+        let pristine =
+            |proof: &BehaviorProof| behavior_proof_is_pristine(py, proof.object.bind(py), proof);
+        if strict_admission() {
+            for proof in &self.proofs {
+                if !pristine(proof)? {
+                    return Ok(false);
+                }
+            }
+        } else {
+            for position in &self.nested {
+                if !pristine(&self.proofs[*position])? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
 struct DictProof {
-    items: Vec<(String, Py<PyAny>)>,
-    behaviors: Vec<BehaviorProof>,
+    /// Interned names, so a per-request lookup neither allocates nor rehashes.
+    items: Vec<(Py<PyString>, Py<PyAny>)>,
+    behaviors: Behaviors,
 }
 
 struct MappingProof {
     mapping: Py<PyAny>,
     items: ObjectItems,
-    behaviors: Vec<BehaviorProof>,
+    behaviors: Behaviors,
 }
 
 struct SequenceProof {
     #[cfg(not(PyPy))]
     sequence: Py<PyAny>,
     items: Vec<Py<PyAny>>,
-    behaviors: Vec<BehaviorProof>,
+    behaviors: Behaviors,
 }
 
 struct ClassProof {
@@ -182,6 +233,17 @@ enum BehaviorDetails {
     },
     Descriptor(Vec<(String, BehaviorProof)>),
     Mapping(Box<MappingProof>),
+}
+
+impl BehaviorDetails {
+    /// Whether only mutating the object in place could change its behavior.
+    ///
+    /// Replacing a function, descriptor or class attribute changes an identity
+    /// the surrounding walk compares. Proving that such an object was not
+    /// rewritten in place is what makes the strict walk expensive.
+    fn is_settled_by_identity(&self) -> bool {
+        matches!(self, Self::Function(_) | Self::Descriptor(_))
+    }
 }
 
 struct BehaviorProof {
@@ -366,37 +428,38 @@ fn retry_snapshot(
     let retry_module = guard.retry_module.bind(py);
     let urllib3_module = guard.urllib3_module.bind(py);
     let retry_type = guard.retry_type.bind(py);
-    if !urllib3_module.as_any().is(guard.urllib3_module.bind(py))
+    if !module_is_current(py, intern!(py, "urllib3"), &guard.urllib3_module)?
         || !urllib3_module
             .getattr("__version__")?
             .is(guard.urllib3_version.bind(py))
-        || !retry_module.as_any().is(guard.retry_module.bind(py))
-        || !retry_module.getattr("Retry")?.is(retry_type)
+        || !module_is_current(py, intern!(py, "urllib3.util.retry"), &guard.retry_module)?
+        || !retry_module.getattr(intern!(py, "Retry"))?.is(retry_type)
         || !retry.get_type().as_any().is(retry_type)
+        || !dict_proof_is_pristine(
+            py,
+            &retry_type.getattr(intern!(py, "__dict__"))?,
+            &guard.class_dict,
+        )?
+        || !dict_proof_is_pristine(
+            py,
+            &retry_module.getattr(intern!(py, "__dict__"))?,
+            &guard.module_dict,
+        )?
     {
         return Ok(Err(
             "Retry must have the exact urllib3.util.retry.Retry type".to_owned(),
         ));
     }
-    if strict_admission()
-        && (!dict_proof_is_pristine(py, &retry_type.getattr("__dict__")?, &guard.class_dict)?
-            || !dict_proof_is_pristine(py, &retry_module.getattr("__dict__")?, &guard.module_dict)?)
-    {
-        return Ok(Err(
-            "Retry must have the exact urllib3.util.retry.Retry type".to_owned(),
-        ));
-    }
-    let instance_dict = retry.getattr("__dict__")?;
+    let instance_dict = retry.getattr(intern!(py, "__dict__"))?;
     let instance_dict = match instance_dict.cast::<PyDict>() {
         Ok(value) => value,
         Err(_) => return Ok(Err("Retry instance dictionary is unsupported".to_owned())),
     };
-    if strict_admission()
-        && guard
-            .class_dict
-            .items
-            .iter()
-            .any(|(name, _)| instance_dict.contains(name).unwrap_or(true))
+    if guard
+        .class_dict
+        .items
+        .iter()
+        .any(|(name, _)| instance_dict.contains(name).unwrap_or(true))
     {
         return Ok(Err(
             "Retry instance shadows a guarded method or constant".to_owned()
@@ -550,22 +613,48 @@ fn initialize_retry_state(py: Python<'_>) -> PyResult<RetryStateGuard> {
     })
 }
 
-fn dict_snapshot(value: &Bound<'_, PyAny>) -> PyResult<Vec<(String, Py<PyAny>)>> {
+fn dict_snapshot(value: &Bound<'_, PyAny>) -> PyResult<Vec<(Py<PyString>, Py<PyAny>)>> {
     value
         .call_method0("items")?
         .try_iter()?
         .map(|item| {
             let item = item?;
             let pair = item.cast::<PyTuple>()?;
-            Ok((pair.get_item(0)?.extract()?, pair.get_item(1)?.unbind()))
+            let name = pair.get_item(0)?.extract::<String>()?;
+            Ok((
+                PyString::intern(value.py(), &name).unbind(),
+                pair.get_item(1)?.unbind(),
+            ))
         })
         .collect()
+}
+
+/// Whether `sys.modules` still maps `name` to the recorded module.
+///
+/// An import statement would answer the same question through the whole import
+/// machinery, which costs more than the comparison it feeds.
+fn module_is_current(
+    py: Python<'_>,
+    name: &Bound<'_, PyString>,
+    expected: &Py<PyAny>,
+) -> PyResult<bool> {
+    static MODULES: PyOnceLock<Py<PyDict>> = PyOnceLock::new();
+    let modules = MODULES.get_or_try_init(py, || -> PyResult<Py<PyDict>> {
+        Ok(PyModule::import(py, "sys")?
+            .getattr("modules")?
+            .cast_into::<PyDict>()?
+            .unbind())
+    })?;
+    Ok(modules
+        .bind(py)
+        .get_item(name)?
+        .is_some_and(|current| current.is(expected.bind(py))))
 }
 
 fn exact_dict_snapshot(
     py: Python<'_>,
     value: &Bound<'_, PyAny>,
-    expected: &[(String, Py<PyAny>)],
+    expected: &[(Py<PyString>, Py<PyAny>)],
 ) -> PyResult<bool> {
     if value.len()? != expected.len() {
         return Ok(false);
@@ -737,7 +826,10 @@ fn dict_proof_inner(
         .iter()
         .map(|(_, item)| behavior_proof_inner(py, item.bind(py), visited))
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(DictProof { items, behaviors })
+    Ok(DictProof {
+        items,
+        behaviors: behaviors.into(),
+    })
 }
 
 fn dict_proof(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<DictProof> {
@@ -752,12 +844,7 @@ fn dict_proof_is_pristine(
     if !exact_dict_snapshot(py, value, &proof.items)? {
         return Ok(false);
     }
-    for behavior in &proof.behaviors {
-        if !behavior_proof_is_pristine(py, behavior.object.bind(py), behavior)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    proof.behaviors.are_pristine(py)
 }
 
 fn class_dict_proof_is_pristine(
@@ -773,12 +860,15 @@ fn class_dict_proof_is_pristine(
     if length != proof.items.len() && length != proof.items.len() + 1 {
         return Ok(false);
     }
-    let proof_has_slotnames = proof.items.iter().any(|(name, _)| name == "__slotnames__");
-    let proof_has_annotations = proof
-        .items
-        .iter()
-        .any(|(name, _)| name == "__annotations__");
     if length == proof.items.len() + 1 {
+        let records = |expected: &str| {
+            proof
+                .items
+                .iter()
+                .any(|(name, _)| name.bind(py).to_str().is_ok_and(|name| name == expected))
+        };
+        let proof_has_slotnames = records("__slotnames__");
+        let proof_has_annotations = records("__annotations__");
         let extra_cache_is_pristine = !proof_has_slotnames
             && match value.get_item("__slotnames__") {
                 Ok(slotnames)
@@ -805,13 +895,13 @@ fn class_dict_proof_is_pristine(
             return Ok(false);
         }
     }
-    for ((name, original), behavior) in proof.items.iter().zip(&proof.behaviors) {
+    for (name, original) in &proof.items {
         let Ok(current) = value.get_item(name) else {
             return Ok(false);
         };
         if cfg!(PyPy)
             && matches!(
-                name.as_str(),
+                name.bind(py).to_str()?,
                 "_abc_cache" | "_abc_negative_cache" | "_abc_negative_cache_version"
             )
         {
@@ -820,11 +910,8 @@ fn class_dict_proof_is_pristine(
         if !same_object(py, &current, original.bind(py))? {
             return Ok(false);
         }
-        if !behavior_proof_is_pristine(py, &current, behavior)? {
-            return Ok(false);
-        }
     }
-    Ok(true)
+    proof.behaviors.are_pristine(py)
 }
 
 fn sequence_proof_inner(
@@ -844,8 +931,57 @@ fn sequence_proof_inner(
         #[cfg(not(PyPy))]
         sequence: value.clone().unbind(),
         items,
-        behaviors,
+        behaviors: behaviors.into(),
     })
+}
+
+/// Whether `value` is a type whose attributes cannot be rebound: a static type,
+/// or a heap type carrying `Py_TPFLAGS_IMMUTABLETYPE`.
+fn is_immutable_type(value: &Bound<'_, PyAny>) -> bool {
+    const IMMUTABLE_TYPE: u64 = 1 << 8;
+    const HEAP_TYPE: u64 = 1 << 9;
+    value.cast::<PyType>().is_ok_and(|class| {
+        class
+            .getattr("__flags__")
+            .and_then(|flags| flags.extract::<u64>())
+            .is_ok_and(|flags| flags & IMMUTABLE_TYPE != 0 || flags & HEAP_TYPE == 0)
+    })
+}
+
+/// Classes already verified by the admission walk running on this thread.
+///
+/// Many recorded proofs share base classes. The walk only reads dictionaries,
+/// so no Python code can run and rebind an attribute between two visits; one
+/// visit per walk is as strong as many.
+struct WalkMemo;
+
+thread_local! {
+    static WALKED_CLASSES: RefCell<Option<HashSet<usize>>> = const { RefCell::new(None) };
+}
+
+impl WalkMemo {
+    /// Start a walk, or do nothing in strict mode, which revisits every proof.
+    fn begin() -> Self {
+        WALKED_CLASSES.with_borrow_mut(|walked| {
+            *walked = (!strict_admission()).then(HashSet::new);
+        });
+        Self
+    }
+
+    /// Whether `class` still needs a visit in the current walk.
+    fn needs_visit(class: &Bound<'_, PyAny>) -> bool {
+        WALKED_CLASSES.with_borrow_mut(|walked| {
+            walked
+                .as_mut()
+                .is_none_or(|walked| walked.insert(object_identity(class)))
+        })
+    }
+}
+
+impl Drop for WalkMemo {
+    fn drop(&mut self) {
+        WALKED_CLASSES.with_borrow_mut(|walked| *walked = None);
+    }
 }
 
 fn behavior_proof_inner(
@@ -859,14 +995,26 @@ fn behavior_proof_inner(
             details: None,
         });
     }
-    let function_type = PyModule::import(py, "types")?.getattr("FunctionType")?;
-    let type_type = PyModule::import(py, "builtins")?.getattr("type")?;
-    let partial_type = PyModule::import(py, "functools")?.getattr("partial")?;
-    let details = if value.is_instance(&function_type)? {
+    static PROOF_TYPES: PyOnceLock<(Py<PyAny>, Py<PyAny>)> = PyOnceLock::new();
+    let (function_type, partial_type) =
+        PROOF_TYPES.get_or_try_init(py, || -> PyResult<(Py<PyAny>, Py<PyAny>)> {
+            Ok((
+                PyModule::import(py, "types")?
+                    .getattr("FunctionType")?
+                    .unbind(),
+                PyModule::import(py, "functools")?
+                    .getattr("partial")?
+                    .unbind(),
+            ))
+        })?;
+    let details = if is_immutable_type(value) {
+        // Its attributes cannot be rebound, so the identity proves everything.
+        None
+    } else if value.is_instance(function_type.bind(py))? {
         Some(BehaviorDetails::Function(callable_proof(
             py, value, visited,
         )?))
-    } else if value.is_instance(&partial_type)? {
+    } else if value.is_instance(partial_type.bind(py))? {
         let function = Box::new(behavior_proof_inner(py, &value.getattr("func")?, visited)?);
         let arguments = sequence_proof_inner(py, &value.getattr("args")?, visited)?;
         let keywords = value.getattr("keywords")?;
@@ -878,7 +1026,7 @@ fn behavior_proof_inner(
             arguments,
             keywords,
         })
-    } else if value.is_instance(&type_type)? {
+    } else if value.is_instance_of::<PyType>() {
         let bases = sequence_proof_inner(py, &value.getattr("__bases__")?, visited)?;
         let dictionary = dict_proof_inner(py, &value.getattr("__dict__")?, visited)?;
         Some(BehaviorDetails::Class(Box::new(ClassProof {
@@ -915,21 +1063,19 @@ fn sequence_contents_are_pristine(
     sequence: &Bound<'_, PyAny>,
     proof: &SequenceProof,
 ) -> PyResult<bool> {
-    let items = sequence.try_iter()?.collect::<PyResult<Vec<_>>>()?;
-    if items.len() != proof.items.len() {
-        return Ok(false);
-    }
-    for (item, expected) in items.iter().zip(&proof.items) {
-        if !same_object(py, item, expected.bind(py))? {
+    // The caller compared the sequence itself, and a tuple cannot change.
+    if cfg!(PyPy) || !sequence.is_exact_instance_of::<PyTuple>() {
+        let items = sequence.try_iter()?.collect::<PyResult<Vec<_>>>()?;
+        if items.len() != proof.items.len() {
             return Ok(false);
         }
-    }
-    for behavior in &proof.behaviors {
-        if !behavior_proof_is_pristine(py, behavior.object.bind(py), behavior)? {
-            return Ok(false);
+        for (item, expected) in items.iter().zip(&proof.items) {
+            if !same_object(py, item, expected.bind(py))? {
+                return Ok(false);
+            }
         }
     }
-    Ok(true)
+    proof.behaviors.are_pristine(py)
 }
 
 fn sequence_attribute_is_pristine(
@@ -953,18 +1099,20 @@ fn behavior_proof_is_pristine(
         return Ok(false);
     }
     match &proof.details {
+        Some(details) if details.is_settled_by_identity() && !strict_admission() => Ok(true),
         Some(BehaviorDetails::Function(callable)) => callable_proof_is_pristine(py, callable),
+        Some(BehaviorDetails::Class(_)) if !WalkMemo::needs_visit(value) => Ok(true),
         Some(BehaviorDetails::Class(class_proof)) => {
             if !sequence_attribute_is_pristine(
                 py,
-                &value.getattr("__bases__")?,
+                &value.getattr(intern!(py, "__bases__"))?,
                 &class_proof.bases,
             )? {
                 return Ok(false);
             }
             if !class_dict_proof_is_pristine(
                 py,
-                &value.getattr("__dict__")?,
+                &value.getattr(intern!(py, "__dict__"))?,
                 &class_proof.dictionary,
             )? {
                 return Ok(false);
@@ -976,12 +1124,16 @@ fn behavior_proof_is_pristine(
             arguments,
             keywords,
         }) => {
-            if !behavior_proof_is_pristine(py, &value.getattr("func")?, function)?
-                || !sequence_attribute_is_pristine(py, &value.getattr("args")?, arguments)?
+            if !behavior_proof_is_pristine(py, &value.getattr(intern!(py, "func"))?, function)?
+                || !sequence_attribute_is_pristine(
+                    py,
+                    &value.getattr(intern!(py, "args"))?,
+                    arguments,
+                )?
             {
                 return Ok(false);
             }
-            let current = value.getattr("keywords")?;
+            let current = value.getattr(intern!(py, "keywords"))?;
             match keywords {
                 Some(keywords) => mapping_proof_is_pristine(py, &current, keywords),
                 None => Ok(current.is_none()),
@@ -1236,9 +1388,9 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     ]
     .into_iter()
     .map(|name| {
-        adapter_type
-            .getattr(name)
-            .and_then(|value| behavior_proof(py, &value).map(|proof| (name.to_owned(), proof)))
+        adapter_type.getattr(name).and_then(|value| {
+            behavior_proof(py, &value).map(|proof| (PyString::intern(py, name).unbind(), proof))
+        })
     })
     .collect::<PyResult<Vec<_>>>()?;
     let globals = [
@@ -1261,9 +1413,9 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     ]
     .into_iter()
     .map(|name| {
-        adapters
-            .getattr(name)
-            .and_then(|value| behavior_proof(py, &value).map(|proof| (name.to_owned(), proof)))
+        adapters.getattr(name).and_then(|value| {
+            behavior_proof(py, &value).map(|proof| (PyString::intern(py, name).unbind(), proof))
+        })
     })
     .collect::<PyResult<Vec<_>>>()?;
     let utils_globals = adapters
@@ -1304,7 +1456,7 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
             if let Some(value) = dictionary.get_item(name)? {
                 url_helper_dependencies.push((
                     dictionary.clone().unbind(),
-                    name.to_owned(),
+                    PyString::intern(py, name).unbind(),
                     behavior_proof(py, &value)?,
                 ));
             }
@@ -1318,7 +1470,7 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     {
         url_helper_dependencies.push((
             dictionary.unbind(),
-            "__wrapped__".to_owned(),
+            intern!(py, "__wrapped__").clone().unbind(),
             behavior_proof(py, &wrapped)?,
         ));
     }
@@ -1326,7 +1478,7 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     for name in ["uses_params", "uses_netloc", "_UNSAFE_URL_BYTES_TO_REMOVE"] {
         if let Some(value) = parse_globals.get_item(name)? {
             url_helper_sequences.push((
-                name.to_owned(),
+                PyString::intern(py, name).unbind(),
                 sequence_proof_inner(py, &value, &mut HashSet::new())?,
             ));
         }
@@ -1382,7 +1534,7 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
             ),
         };
         Ok(AdapterGlobalProof {
-            name: name.to_owned(),
+            name: PyString::intern(py, name).unbind(),
             location,
             behavior: behavior_proof(py, &value)?,
             value: value.unbind(),
@@ -1423,14 +1575,16 @@ pub(crate) const STRICT_ADMISSION_ENV: &str = "REQUESTS_NATIVE_STRICT_ADMISSION"
 static STRICT_ADMISSION: AtomicBool = AtomicBool::new(false);
 static STRICT_ADMISSION_READY: AtomicBool = AtomicBool::new(false);
 
-/// Whether the public facade re-walks every recorded proof before each native
-/// send.
+/// Whether each native send also re-proves the internals of every function it
+/// depends on.
 ///
-/// The default admits the exact built-in facade when it is registered and then
-/// trusts it, re-checking per request only the cheap shape facts that decide
-/// native versus Python dispatch. Setting `REQUESTS_NATIVE_STRICT_ADMISSION`,
-/// or the private `_set_strict_admission_trial` switch, restores the exhaustive
-/// per-request walk.
+/// Both modes compare the identity of every class attribute, module global,
+/// mapping entry and instance attribute the native path depends on. The strict
+/// mode additionally proves that no function or descriptor among them was
+/// mutated in place (`__code__`, defaults, closure cells, annotations), and
+/// repeats the walk at the start of admission. It is selected by
+/// `REQUESTS_NATIVE_STRICT_ADMISSION` or the private
+/// `_set_strict_admission_trial` switch.
 pub(crate) fn strict_admission() -> bool {
     if !STRICT_ADMISSION_READY.load(Ordering::Acquire) {
         let enabled = std::env::var_os(STRICT_ADMISSION_ENV).is_some_and(|value| {
@@ -1458,99 +1612,18 @@ fn _set_strict_admission_trial(enabled: bool) {
     STRICT_ADMISSION_READY.store(true, Ordering::Release);
 }
 
-/// Cheap facts that decide whether an exact built-in facade may still use the
-/// native transport: the exact adapter and prepared-request types, no visible
-/// adapter method override, and the stock prepared-request attribute hook.
-fn adapter_shape_is_current(
+fn adapter_types_are_exact(
     py: Python<'_>,
     adapter: &Bound<'_, PyAny>,
     request: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
     let state = adapter_state(py)?;
-    let adapter_type = state.adapter_type.bind(py);
-    if !adapter.get_type().as_any().is(adapter_type)
-        || !request
-            .get_type()
-            .as_any()
-            .is(state.prepared_request_type.bind(py))
-    {
-        return Ok(false);
-    }
-    let adapter_dict = adapter.getattr("__dict__")?;
-    let Ok(adapter_dict) = adapter_dict.cast::<PyDict>() else {
-        return Ok(false);
-    };
-    if state
-        .methods
-        .iter()
-        .any(|(name, _)| adapter_dict.contains(name).unwrap_or(true))
-    {
-        return Ok(false);
-    }
-    if !state
-        .prepared_request_type
-        .bind(py)
-        .getattr("__getattribute__")?
-        .is(state.prepared_getattribute.bind(py))
-    {
-        return Ok(false);
-    }
-    // Every name the native path calls into or replaces must still resolve to
-    // the exact object recorded when the adapter was admitted. This is the
-    // identity half of the exhaustive admission walk and costs one attribute
-    // read per dependency; the recursive half stays in strict mode.
-    for (name, proof) in &state.methods {
-        if !adapter_type
-            .getattr(name.as_str())?
-            .is(proof.object.bind(py))
-        {
-            return Ok(false);
-        }
-    }
-    let adapters_module = state.adapters_module.bind(py);
-    for (name, proof) in &state.globals {
-        let current = match adapters_module.getattr(name.as_str()) {
-            Ok(current) => current,
-            Err(_) if name == "SOCKSProxyManager" => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        if !current.is(proof.object.bind(py)) {
-            return Ok(false);
-        }
-    }
-    for (dictionary, name, proof) in &state.url_helper_dependencies {
-        let Some(current) = dictionary.bind(py).get_item(name)? else {
-            return Ok(false);
-        };
-        if !current.is(proof.object.bind(py)) {
-            return Ok(false);
-        }
-    }
-    let parse_globals = state.parse_globals.bind(py);
-    for (name, proof) in &state.url_helper_sequences {
-        let Some(current) = parse_globals.get_item(name)? else {
-            return Ok(false);
-        };
-        if !current.is(proof.sequence.bind(py)) || current.len()? != proof.items.len() {
-            return Ok(false);
-        }
-    }
-    let send_globals = state.send_globals.bind(py);
-    let send_builtins = state.send_builtins.bind(py);
-    for proof in &state.exception_globals {
-        let current = match proof.location {
-            GlobalLocation::Module => send_globals.get_item(&proof.name)?,
-            GlobalLocation::Builtins if send_globals.contains(&proof.name)? => return Ok(false),
-            GlobalLocation::Builtins => send_builtins.get_item(&proof.name)?,
-        };
-        let Some(current) = current else {
-            return Ok(false);
-        };
-        if !current.is(proof.value.bind(py)) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let request_type = state.prepared_request_type.bind(py);
+    Ok(adapter.get_type().as_any().is(state.adapter_type.bind(py))
+        && request.get_type().as_any().is(request_type)
+        && request_type
+            .getattr("__getattribute__")?
+            .is(state.prepared_getattribute.bind(py)))
 }
 
 fn adapter_identity_is_pristine(
@@ -1558,9 +1631,6 @@ fn adapter_identity_is_pristine(
     adapter: &Bound<'_, PyAny>,
     request: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    if !strict_admission() {
-        return adapter_shape_is_current(py, adapter, request);
-    }
     let state = adapter_state(py)?;
     for (dictionary, name, proof) in &state.url_helper_dependencies {
         let Some(current) = dictionary.bind(py).get_item(name)? else {
@@ -1570,7 +1640,7 @@ fn adapter_identity_is_pristine(
             return Ok(false);
         }
     }
-    let parse_globals = PyModule::import(py, "urllib.parse")?.dict();
+    let parse_globals = state.parse_globals.bind(py);
     for (name, proof) in &state.url_helper_sequences {
         let Some(current) = parse_globals.get_item(name)? else {
             return Ok(false);
@@ -1590,7 +1660,7 @@ fn adapter_identity_is_pristine(
     {
         return Ok(false);
     }
-    let adapter_dict = adapter.getattr("__dict__")?;
+    let adapter_dict = adapter.getattr(intern!(py, "__dict__"))?;
     let Ok(adapter_dict) = adapter_dict.cast::<PyDict>() else {
         return Ok(false);
     };
@@ -1603,24 +1673,25 @@ fn adapter_identity_is_pristine(
     }
     let request_type = state.prepared_request_type.bind(py);
     if !request_type
-        .getattr("__getattribute__")?
+        .getattr(intern!(py, "__getattribute__"))?
         .is(state.prepared_getattribute.bind(py))
     {
         return Ok(false);
     }
     for (name, proof) in &state.methods {
-        if !behavior_proof_is_pristine(py, &adapter_type.getattr(name.as_str())?, proof)? {
+        if !behavior_proof_is_pristine(py, &adapter_type.getattr(name)?, proof)? {
             return Ok(false);
         }
     }
     let module = state.adapters_module.bind(py);
+    let socks_name = intern!(py, "SOCKSProxyManager");
     for (name, proof) in &state.globals {
-        let current = match module.getattr(name.as_str()) {
+        let current = match module.getattr(name) {
             Ok(current) => current,
-            Err(_) if name == "SOCKSProxyManager" => return Ok(false),
+            Err(_) if name.is(socks_name) => return Ok(false),
             Err(error) => return Err(error),
         };
-        if name == "SOCKSProxyManager" {
+        if name.is(socks_name) {
             if !matches!(behavior_proof_is_pristine(py, &current, proof), Ok(true)) {
                 return Ok(false);
             }
@@ -1628,8 +1699,10 @@ fn adapter_identity_is_pristine(
             return Ok(false);
         }
     }
-    let send = adapter_type.getattr("send")?;
-    if !send.getattr("__globals__")?.is(state.send_globals.bind(py))
+    let send = adapter_type.getattr(intern!(py, "send"))?;
+    if !send
+        .getattr(intern!(py, "__globals__"))?
+        .is(state.send_globals.bind(py))
         || !crate::function_builtins_dict(&send)?.is(state.send_builtins.bind(py))
     {
         return Ok(false);
@@ -1653,19 +1726,19 @@ fn adapter_identity_is_pristine(
             return Ok(false);
         }
     }
-    let poolmanager_module = PyModule::import(py, "urllib3.poolmanager")?;
-    if !poolmanager_module
-        .as_any()
-        .is(state.poolmanager_module.bind(py))
-        || !behavior_proof_is_pristine(
-            py,
-            &poolmanager_module.getattr("ProxyManager")?,
-            &state.proxy_manager_behavior,
-        )?
-    {
+    let poolmanager_module = state.poolmanager_module.bind(py);
+    if !module_is_current(
+        py,
+        intern!(py, "urllib3.poolmanager"),
+        &state.poolmanager_module,
+    )? || !behavior_proof_is_pristine(
+        py,
+        &poolmanager_module.getattr(intern!(py, "ProxyManager"))?,
+        &state.proxy_manager_behavior,
+    )? {
         return Ok(false);
     }
-    let Ok(socks_manager) = module.getattr("SOCKSProxyManager") else {
+    let Ok(socks_manager) = module.getattr(socks_name) else {
         return Ok(false);
     };
     if !matches!(
@@ -1674,7 +1747,7 @@ fn adapter_identity_is_pristine(
     ) {
         return Ok(false);
     }
-    canonical_routing_sources_are_pristine(py, state, &poolmanager_module, module)
+    canonical_routing_sources_are_pristine(py, state, poolmanager_module, module)
 }
 
 fn exact_usize(value: Bound<'_, PyAny>) -> Option<usize> {
@@ -1990,8 +2063,18 @@ fn native_send_input(
     cert: &Bound<'_, PyAny>,
     proxies: &Bound<'_, PyAny>,
 ) -> PyResult<Result<NativeSendInput, String>> {
-    let identity = adapter_identity_is_pristine(py, adapter, request)?;
-    if !identity {
+    // Without the exact built-in types nothing below may read an attribute. The
+    // authoritative walk runs right before commitment. Proxy selection calls
+    // Python helpers before that, so it needs them proven here as well.
+    let selects_proxy = proxies
+        .cast_exact::<PyDict>()
+        .is_ok_and(|proxies| !proxies.is_empty());
+    if !adapter_types_are_exact(py, adapter, request)?
+        || ((strict_admission() || selects_proxy) && {
+            let _walk = WalkMemo::begin();
+            !adapter_identity_is_pristine(py, adapter, request)?
+        })
+    {
         return Ok(Err("adapter identities are not pristine".to_owned()));
     }
     let config = adapter.getattr("config")?;
@@ -2037,29 +2120,19 @@ fn native_send_input(
     if authority.host().is_empty() {
         return Ok(Err("request URL is unsupported".to_owned()));
     }
-    let headers_and_names = request_headers(py, request)?;
-    let Some((headers, header_names)) = headers_and_names else {
+    let Some((headers, header_names)) = request_headers(py, request)? else {
         return Ok(Err("request headers are unsupported".to_owned()));
     };
     if !request_body_is_supported(request)? {
         return Ok(Err("request body is not proven replayable".to_owned()));
     }
-    let retry_object = adapter.getattr("max_retries")?;
-    let retry_result = retry_snapshot(py, &retry_object);
-    let retry = match retry_result? {
-        Ok(retry) => retry,
-        Err(reason) => return Ok(Err(reason)),
-    };
-    let timeout_result = timeout_value(py, timeout)?;
-    let Some(timeout) = timeout_result else {
+    let Some(timeout) = timeout_value(py, timeout)? else {
         return Ok(Err("timeout is unsupported".to_owned()));
     };
-    let tls_result = tls_value(py, verify, cert)?;
-    let Some(tls) = tls_result else {
+    let Some(tls) = tls_value(py, verify, cert)? else {
         return Ok(Err("TLS settings are unsupported".to_owned()));
     };
-    let proxy_result = proxy_value(py, &url, proxies)?;
-    let Some((proxy, selected_proxy)) = proxy_result else {
+    let Some((proxy, selected_proxy)) = proxy_value(py, &url, proxies)? else {
         return Ok(Err("proxy settings are unsupported".to_owned()));
     };
     let urllib3_url = if !scheme.eq_ignore_ascii_case("https")
@@ -2076,9 +2149,16 @@ fn native_send_input(
         }
         path_url.extract::<String>()?
     };
-    if !adapter_identity_is_pristine(py, adapter, request)?
-        || !registered_adapter_pristine(py, adapter)?
-    {
+    let walk = WalkMemo::begin();
+    let retry_object = adapter.getattr("max_retries")?;
+    let retry = match retry_snapshot(py, &retry_object)? {
+        Ok(retry) => retry,
+        Err(reason) => return Ok(Err(reason)),
+    };
+    let pristine = adapter_identity_is_pristine(py, adapter, request)?
+        && registered_adapter_pristine(py, adapter)?;
+    drop(walk);
+    if !pristine {
         return Ok(Err("adapter identities changed during admission".to_owned()));
     }
     if strict_admission() {
@@ -2098,8 +2178,7 @@ fn native_send_input(
             "urllib3 1.26 TLS requires the compatibility transport".to_owned()
         ));
     }
-    let body_result = request_body(request)?;
-    let Some(body) = body_result else {
+    let Some(body) = request_body(request)? else {
         return Ok(Err("request body is not proven replayable".to_owned()));
     };
     let normalized_host = request_uri
@@ -2137,6 +2216,9 @@ fn native_send_input(
 }
 
 fn adapter_id(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<usize> {
+    if cfg!(not(PyPy)) {
+        return Ok(object_identity(adapter));
+    }
     PyModule::import(py, "builtins")?
         .getattr("id")?
         .call1((adapter,))?
@@ -2283,7 +2365,7 @@ fn mapping_proof_inner(
     Ok(MappingProof {
         mapping: value.clone().unbind(),
         items,
-        behaviors,
+        behaviors: behaviors.into(),
     })
 }
 
@@ -2318,7 +2400,7 @@ fn routing_mapping_snapshot(value: &Bound<'_, PyAny>) -> PyResult<Option<Mapping
     Ok(Some(MappingProof {
         mapping: dictionary.clone().into_any().unbind(),
         items,
-        behaviors: Vec::new(),
+        behaviors: Vec::new().into(),
     }))
 }
 
@@ -2373,7 +2455,14 @@ fn mapping_proof_is_pristine(
     if !same_object(py, value, proof.mapping.bind(py))? {
         return Ok(false);
     }
-    let current = object_items(value)?;
+    // An exact dictionary iterates without building a Python view and tuples.
+    let current = match value.cast_exact::<PyDict>() {
+        Ok(dictionary) => dictionary
+            .iter()
+            .map(|(key, value)| (key.unbind(), value.unbind()))
+            .collect(),
+        Err(_) => object_items(value)?,
+    };
     if current.len() != proof.items.len() {
         return Ok(false);
     }
@@ -2385,12 +2474,7 @@ fn mapping_proof_is_pristine(
             return Ok(false);
         }
     }
-    for behavior in &proof.behaviors {
-        if !behavior_proof_is_pristine(py, behavior.object.bind(py), behavior)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    proof.behaviors.are_pristine(py)
 }
 
 fn manager_immutable_proof_is_pristine(
@@ -2400,26 +2484,12 @@ fn manager_immutable_proof_is_pristine(
 ) -> PyResult<bool> {
     if !manager.is(proof.manager.bind(py))
         || !manager.get_type().as_any().is(proof.manager_type.bind(py))
-    {
-        return Ok(false);
-    }
-    if !strict_admission() {
-        for (name, expected) in &proof.mappings {
-            if !manager
-                .getattr(name.as_str())?
-                .is(expected.mapping.bind(py))
-            {
-                return Ok(false);
-            }
-        }
-        let pools = manager.getattr("pools")?;
-        return Ok(pools
-            .get_type()
-            .as_any()
-            .is(proof.pools_behavior.object.bind(py)));
-    }
-    if !behavior_proof_is_pristine(py, manager.get_type().as_any(), &proof.class_behavior)?
-        || !dict_proof_is_pristine(py, &manager.getattr("__dict__")?, &proof.objects)?
+        || !behavior_proof_is_pristine(py, manager.get_type().as_any(), &proof.class_behavior)?
+        || !dict_proof_is_pristine(
+            py,
+            &manager.getattr(intern!(py, "__dict__"))?,
+            &proof.objects,
+        )?
     {
         return Ok(false);
     }
@@ -2428,7 +2498,7 @@ fn manager_immutable_proof_is_pristine(
             return Ok(false);
         }
     }
-    let pools = manager.getattr("pools")?;
+    let pools = manager.getattr(intern!(py, "pools"))?;
     behavior_proof_is_pristine(py, pools.get_type().as_any(), &proof.pools_behavior)
 }
 
@@ -2448,17 +2518,18 @@ fn manager_pools_proof_is_pristine(
     manager: &Bound<'_, PyAny>,
     proof: &ManagerPoolsProof,
 ) -> PyResult<bool> {
-    let pools = manager.getattr("pools")?;
-    if !pools.is(proof.pools.bind(py)) {
-        return Ok(false);
-    }
-    if strict_admission()
-        && (!dict_proof_is_pristine(py, &pools.getattr("__dict__")?, &proof.pools_dict)?
-            || !mapping_proof_is_pristine(
-                py,
-                &pools.getattr("_container")?,
-                &proof.pool_container,
-            )?)
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    if !pools.is(proof.pools.bind(py))
+        || !dict_proof_is_pristine(
+            py,
+            &pools.getattr(intern!(py, "__dict__"))?,
+            &proof.pools_dict,
+        )?
+        || !mapping_proof_is_pristine(
+            py,
+            &pools.getattr(intern!(py, "_container"))?,
+            &proof.pool_container,
+        )?
     {
         return Ok(false);
     }
@@ -2480,7 +2551,7 @@ fn frozen_adapter_method<'py>(
     state
         .methods
         .iter()
-        .find(|(candidate, _)| candidate == name)
+        .find(|(candidate, _)| candidate.bind(py) == name)
         .map(|(_, proof)| proof.object.bind(py).clone())
         .ok_or_else(|| PyNameError::new_err(format!("name '{name}' is not defined")))
 }
@@ -2493,7 +2564,7 @@ fn frozen_adapter_global<'py>(
     state
         .globals
         .iter()
-        .find(|(candidate, _)| candidate == name)
+        .find(|(candidate, _)| candidate.bind(py) == name)
         .map(|(_, proof)| proof.object.bind(py).clone())
         .ok_or_else(|| PyNameError::new_err(format!("name '{name}' is not defined")))
 }
@@ -2589,10 +2660,11 @@ fn canonical_routing_mapping_is_pristine(
 fn canonical_routing_sources_are_pristine(
     py: Python<'_>,
     state: &AdapterState,
-    poolmanager_module: &Bound<'_, PyModule>,
+    poolmanager_module: &Bound<'_, PyAny>,
     adapters_module: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let Ok(http_pool_classes) = poolmanager_module.getattr("pool_classes_by_scheme") else {
+    let Ok(http_pool_classes) = poolmanager_module.getattr(intern!(py, "pool_classes_by_scheme"))
+    else {
         return Ok(false);
     };
     if !matches!(
@@ -2605,7 +2677,7 @@ fn canonical_routing_sources_are_pristine(
     ) {
         return Ok(false);
     }
-    let Ok(key_functions) = poolmanager_module.getattr("key_fn_by_scheme") else {
+    let Ok(key_functions) = poolmanager_module.getattr(intern!(py, "key_fn_by_scheme")) else {
         return Ok(false);
     };
     if !matches!(
@@ -2617,10 +2689,12 @@ fn canonical_routing_sources_are_pristine(
     let Some(socks_pool_classes) = &state.socks_pool_classes_by_scheme else {
         return Ok(true);
     };
-    let Ok(socks_manager) = adapters_module.getattr("SOCKSProxyManager") else {
+    let Ok(socks_manager) = adapters_module.getattr(intern!(py, "SOCKSProxyManager")) else {
         return Ok(false);
     };
-    let Ok(socks_pool_classes_source) = socks_manager.getattr("pool_classes_by_scheme") else {
+    let Ok(socks_pool_classes_source) =
+        socks_manager.getattr(intern!(py, "pool_classes_by_scheme"))
+    else {
         return Ok(false);
     };
     Ok(matches!(
@@ -2999,29 +3073,6 @@ fn registered_adapter_pristine(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> Py
             if snapshot.len() != proxy_proofs.len() {
                 return Ok(Some(false));
             }
-            if !strict_admission() {
-                // The registration-time proofs are trusted; only the visible
-                // manager identities decide native versus Python dispatch.
-                for (url, current) in snapshot.iter() {
-                    if !url.is_exact_instance_of::<PyString>() {
-                        return Ok(Some(false));
-                    }
-                    let Some(expected) = proxy_proofs.get(&url.extract::<String>()?) else {
-                        return Ok(Some(false));
-                    };
-                    if !current.is(expected.proof.manager.bind(py)) {
-                        return Ok(Some(false));
-                    }
-                }
-                return Ok(Some(
-                    referent.is(adapter)
-                        && direct_manager.proof.manager.bind(py).is(&manager)
-                        && manager
-                            .get_type()
-                            .as_any()
-                            .is(direct_manager.proof.manager_type.bind(py)),
-                ));
-            }
             for (url, current) in snapshot.iter() {
                 if !url.is_exact_instance_of::<PyString>() {
                     return Ok(Some(false));
@@ -3351,7 +3402,7 @@ fn record_visible_direct_manager(
 ) -> PyResult<bool> {
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
-        let proof_revision = {
+        let (proof_revision, recorded) = {
             let table = registry
                 .lock()
                 .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
@@ -3363,8 +3414,13 @@ fn record_visible_direct_manager(
             {
                 return Ok(false);
             }
-            entry.proof_revision
+            (entry.proof_revision, Arc::clone(&entry.manager.pools))
         };
+        // A reused pool leaves the visible container as it was recorded, and a
+        // record that still describes it needs no replacement.
+        if manager_pools_proof_is_pristine(manager.py(), manager, recorded.as_ref())? {
+            return Ok(true);
+        }
         let Some(pools) = stable_manager_pools_proof(manager)? else {
             return Ok(false);
         };
@@ -3759,7 +3815,7 @@ fn canonical_adapter_global<'py>(
     state
         .exception_globals
         .iter()
-        .find(|proof| proof.name == name)
+        .find(|proof| proof.name.bind(py) == name)
         .map(|proof| proof.value.bind(py).clone())
         .ok_or_else(|| PyNameError::new_err(format!("name '{name}' is not defined")))
 }
@@ -4331,8 +4387,7 @@ fn native_adapter_leaf(
             },
             |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
             |py| py.check_signals(),
-        );
-        let attempt = attempt?;
+        )?;
         let response = match attempt {
             Ok(response) => response,
             Err(error) => {
@@ -4388,7 +4443,7 @@ fn native_adapter_leaf(
             .get("retry-after")
             .is_some_and(|value| !value.as_bytes().is_empty());
         if !retry_state.is_retry(&input.method_name, status, has_retry_after) {
-            let built = build_python_response(
+            return build_python_response(
                 py,
                 adapter,
                 request,
@@ -4396,7 +4451,6 @@ fn native_adapter_leaf(
                 response,
                 &input.urllib3_url,
             );
-            return built;
         }
         let incremented = retry_state.increment(
             RetryReason::Status { status },

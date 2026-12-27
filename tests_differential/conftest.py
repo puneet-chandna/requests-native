@@ -33,13 +33,12 @@ def run_differential_case() -> Callable[[dict[str, Any]], tuple[CaseRun, CaseRun
 
 @pytest.fixture
 def strict_admission(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Re-enable the exhaustive per-request native admission walk for one test.
+    """Also prove that no function was mutated in place, for one test.
 
-    The default admission path verifies the exact built-in facade when it is
-    registered and then re-checks per request only the cheap facts that decide
-    native versus Python dispatch. Tests that pin the exhaustive contract ask
-    for it explicitly instead of depending on it being the default; child
-    processes inherit the same setting through the environment.
+    The default admission compares every identity the native path depends on, so
+    replacing a method, global or mapping entry needs no opt-in. Rewriting the
+    ``__code__`` of an existing function is the difference strict mode adds;
+    child processes inherit the same setting through the environment.
     """
 
     monkeypatch.setenv("REQUESTS_NATIVE_STRICT_ADMISSION", "1")
