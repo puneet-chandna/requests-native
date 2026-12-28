@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 from pathlib import Path
 from textwrap import dedent
 
@@ -31,6 +32,22 @@ def test_differential_timeout_rejects_invalid_values(monkeypatch, value: str) ->
         match="REQUESTS_DIFFERENTIAL_TIMEOUT must be a positive number",
     ):
         runner._case_timeout()
+
+
+def test_loopback_names_need_no_system_lookup(monkeypatch) -> None:
+    lookups = []
+
+    def system_lookup(address):
+        lookups.append(address)
+        return "elsewhere.example", [], [address]
+
+    monkeypatch.setattr(socket, "gethostbyaddr", system_lookup)
+    runner.answer_loopback_names_locally()
+
+    assert socket.getfqdn("127.0.0.1") == socket.getfqdn("::1") == "localhost"
+    assert lookups == []
+    assert socket.getfqdn("192.0.2.1") == "elsewhere.example"
+    assert lookups == ["192.0.2.1"]
 
 
 def test_rewrite_root_can_target_an_installed_package(
