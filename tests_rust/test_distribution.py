@@ -2078,7 +2078,7 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
     assert jobs["crates"]["permissions"] == {"contents": "read"}
     assert (
         jobs["pypi"]["steps"][-1]["uses"]
-        == "pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33"
+        == "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
     )
     assert jobs["pypi"]["steps"][-1]["with"] == {"packages-dir": "packages/"}
     assert "--verify-release-set" in jobs["pypi"]["steps"][-2]["run"]
