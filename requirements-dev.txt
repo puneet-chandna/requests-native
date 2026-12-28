@@ -7,6 +7,8 @@ httpbin~=0.10.0
 trustme
 # 51 rejects the certificate without subjectAltName used by test_https_warnings.
 cryptography<51
+# Decoding and URL expectations in tests_differential describe this release.
+urllib3==2.8.0
 wheel
 PyYAML>=6
 tomli>=2; python_version < "3.11"
