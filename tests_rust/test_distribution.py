@@ -2588,6 +2588,7 @@ def test_publication_performance_gate_rejects_a_different_baseline(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence = tmp_path / "performance-evidence"
     evidence.mkdir()
     for side in ("base", "candidate"):
@@ -2610,6 +2611,14 @@ def test_publication_performance_gate_rejects_a_different_baseline(
     assert (
         "The first stable release must use the immutable beta baseline" in result.stderr
     )
+
+
+def pin_first_stable_version(manifest: Path) -> None:
+    """Give a trial checkout the version ``publish.yml`` is pinned to."""
+    current = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]["version"]
+    text = manifest.read_text()
+    assert text.count(f'version = "{current}"') == 1
+    manifest.write_text(text.replace(f'version = "{current}"', 'version = "1.0.0"'))
 
 
 def test_release_performance_acceptance_preserves_evidence_and_fails_closed(
@@ -2688,6 +2697,7 @@ def _check_release_performance_acceptance(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence.mkdir(parents=True)
     sha = "a" * 40
     pairs = [

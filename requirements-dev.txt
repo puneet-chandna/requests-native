@@ -5,6 +5,8 @@ pytest-cov
 pytest-httpbin==2.1.0
 httpbin~=0.10.0
 trustme
+# 51 rejects the certificate without subjectAltName used by test_https_warnings.
+cryptography<51
 wheel
 PyYAML>=6
 tomli>=2; python_version < "3.11"
