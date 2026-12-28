@@ -3,12 +3,12 @@
 ## 1.1.0 Rust core candidate
 
 Version 1.1.0 changes the runtime, so it was measured again: five complete
-`core` pairs on one Linux laptop on 2026-12-28, baseline v1.0.1
+`core` pairs on one Linux laptop on 2026-12-29, baseline v1.0.1
 (`3c689390cd906175eb17894856a7917f9c1618a0`) against
-`c6018ad85dd668f9615adde56666c6631200fdb4`, with 500 oracle and 3,000 native
+`b330a36d52a2531e8e7a8b3adeefefa2937e4656`, with 500 oracle and 3,000 native
 requests per case and eight warm-ups per worker.
 
-The result is **inconclusive**: 156 metrics passed, 39 were inconclusive and
+The result is **inconclusive**: 169 metrics passed, 26 were inconclusive and
 none showed a confirmed regression. Samples and CPU/RSS evidence are
 sufficient; oracle controls are unstable. The accepted-warning policy applies,
 without a parity or superiority claim.
@@ -17,16 +17,18 @@ Median cost against 1.0.1 across the 16 cases of each surface:
 
 | Surface | Time per request | Allocated bytes | Peak RSS |
 | --- | --- | --- | --- |
-| Rust blocking | 0.89 | 0.50 | 0.92 |
-| Rust async | 0.99 | 0.99 | 1.05 |
+| Rust blocking | 0.90 | 0.50 | 0.91 |
+| Rust async | 1.00 | 0.99 | 1.03 |
 
 Blocking gains are largest for a single caller on a pooled connection
-(0.63–0.77). Async speed is unchanged. The Python layer is outside this scope.
+(0.72–0.79). Async speed is unchanged. The Python layer is outside this scope;
+a single local run of its 16 cases on 2026-12-29 gave a median 0.54 times the
+throughput of original Requests (0.32–0.79).
 
-The [comparison](../../benchmarks/release-evidence/core-1.1.0-c6018ad-comparison.json)
+The [comparison](../../benchmarks/release-evidence/core-1.1.0-b330a36-comparison.json)
 is committed. The ten raw reports belong in the GitHub release as
-`core-1.1.0-c6018ad.tar.gz`, SHA256
-`e4f9ebe3c9cc622c5d3b41b91a3180f7111d566f66c49234733f4bc5e7eae5e0`.
+`core-1.1.0-b330a36.tar.gz`, SHA256
+`87afddd103e85fd8903aacf146e5ad7c5309472279daa88eee246dad2ab797ac`.
 Hosted results, including the Windows, macOS and PyPy wheel matrix, are recorded
 on [pull request 2](https://github.com/puneet-chandna/requests-native/pull/2).
 From this version every job uses a standard GitHub-hosted runner; the
