@@ -1,7 +1,7 @@
 Release History
 ===============
 
-Requests Native 1.1.0 (2026-12-28)
+Requests Native 1.1.0 (2026-12-29)
 ----------------------------------
 
 - Lowered the per-request cost of the Python compatibility layer: admission
@@ -13,6 +13,8 @@ Requests Native 1.1.0 (2026-12-28)
   or descriptor (for example assigning ``__code__``) by default. Replaced,
   added or shadowed attributes are still detected. Set
   ``REQUESTS_NATIVE_STRICT_ADMISSION=1`` to restore the exhaustive check.
+- Fixed PyPy: every native response, with its connection, was kept alive
+  forever, and requests through a SOCKS proxy failed.
 - Added a version-independent protected workflow for publishing the Rust core.
 
 

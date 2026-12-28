@@ -9,6 +9,7 @@ import inspect
 import pickle
 import random
 import socket
+import sys
 import threading
 import weakref
 import zlib
@@ -1039,6 +1040,7 @@ def test_live_native_raw_mutations_match_frozen_oracle(mode):
         """
 import functools
 import gzip
+import io
 import os
 import threading
 from contextlib import contextmanager
@@ -1152,7 +1154,14 @@ with loopback((200, headers, body)) as (_, url):
                 try:
                     raw.__enter__()
                 except ValueError as error:
-                    assert error.args == ("I/O operation on closed file.",)
+                    closed = io.IOBase()
+                    closed.close()
+                    try:
+                        closed.__enter__()
+                    except ValueError as expected:
+                        assert error.args == expected.args
+                    else:
+                        raise AssertionError("closed file entered")
                 else:
                     raise AssertionError("closed raw entered")
                 result = "closed"
@@ -1251,8 +1260,26 @@ with loopback((200, headers, body)) as (_, url):
     assert oracle.stderr == rewrite.stderr == ""
 
 
+# PyPy cannot see a reference held inside a native object, so it never breaks a
+# cycle through one. Only a caller that stores the native stream or decoder back
+# on its own response builds such a cycle.
+_PYPY_NATIVE_CYCLE = pytest.mark.xfail(
+    sys.implementation.name == "pypy",
+    reason="PyPy does not collect cycles through native object fields",
+    strict=True,
+)
+
+
 @pytest.mark.parametrize(
-    "mode", ["partial", "raw_stream", "stream_argument", "content", "lines", "decoder"]
+    "mode",
+    [
+        "partial",
+        pytest.param("raw_stream", marks=_PYPY_NATIVE_CYCLE),
+        pytest.param("stream_argument", marks=_PYPY_NATIVE_CYCLE),
+        "content",
+        "lines",
+        pytest.param("decoder", marks=_PYPY_NATIVE_CYCLE),
+    ],
 )
 @pytest.mark.parametrize("foreign", [False, True])
 def test_native_raw_mutation_cycles_are_collectible_on_any_thread(mode, foreign):

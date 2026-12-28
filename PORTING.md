@@ -1059,6 +1059,12 @@ it cannot import `src/requests` accidentally.
 Do not claim free-threaded support based on a normal CPython wheel. Do not
 claim PyPy support based on CPython ABI builds.
 
+PyPy never frees an instance of a native class that carries its own `__dict__`,
+so there `NativeAdapterRaw` is instantiated through a Python subclass. PyPy also
+cannot collect a cycle through a reference held inside a native object. Storing
+a response's native stream or decoder back on that response leaks it on PyPy;
+three cycle tests are strict expected failures there.
+
 Free-threaded wheel qualification runs 13 of the 14 import tests. It retains
 the I04 rewrite-comparison exclusion for warning/logging observations; that
 case is not qualified by this gate. The current PyO3 0.29 `#[pymodule]`

@@ -314,7 +314,12 @@ fn _adapter_fork_reset_trial() -> PyResult<()> {
 
 // Python GC may drop these owned, Send + Sync fields on any attached thread.
 // API access stays on the creator thread so decoder callbacks cannot migrate.
-#[pyclass(dict, module = "requests._requests_rust")]
+//
+// PyPy never frees an instance of a native class that carries its own `__dict__`,
+// which would keep every response and its connection alive. There the class is a
+// base, and `new_native_raw` instantiates a Python subclass that PyPy collects.
+#[cfg_attr(not(PyPy), pyclass(dict, module = "requests._requests_rust"))]
+#[cfg_attr(PyPy, pyclass(subclass, module = "requests._requests_rust"))]
 struct NativeAdapterRaw {
     origin_thread: std::thread::ThreadId,
     // The body is Send, not Sync; this wrapper is never locked. Exclusive
@@ -334,6 +339,49 @@ struct NativeAdapterRaw {
     original_response: Py<PyAny>,
     overflowing_content_length: Option<String>,
     closed: bool,
+}
+
+#[cfg(PyPy)]
+static NATIVE_RAW_TYPE: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+
+#[cfg(PyPy)]
+thread_local! {
+    /// State handed to `NativeAdapterRaw.__new__` by `new_native_raw`.
+    static PENDING_RAW: RefCell<Option<NativeAdapterRaw>> = const { RefCell::new(None) };
+}
+
+#[cfg(PyPy)]
+fn native_raw_type(py: Python<'_>) -> PyResult<&Bound<'_, PyType>> {
+    Ok(NATIVE_RAW_TYPE
+        .get_or_try_init(py, || -> PyResult<Py<PyType>> {
+            let namespace = PyDict::new(py);
+            namespace.set_item("__module__", "requests._requests_rust")?;
+            Ok(py
+                .get_type::<PyType>()
+                .call1((
+                    "NativeAdapterRaw",
+                    (py.get_type::<NativeAdapterRaw>(),),
+                    namespace,
+                ))?
+                .cast_into::<PyType>()?
+                .unbind())
+        })?
+        .bind(py))
+}
+
+#[cfg(not(PyPy))]
+fn new_native_raw(py: Python<'_>, state: NativeAdapterRaw) -> PyResult<Bound<'_, PyAny>> {
+    Ok(Bound::new(py, state)?.into_any())
+}
+
+#[cfg(PyPy)]
+fn new_native_raw(py: Python<'_>, state: NativeAdapterRaw) -> PyResult<Bound<'_, PyAny>> {
+    let class = native_raw_type(py)?;
+    PENDING_RAW.with_borrow_mut(|pending| *pending = Some(state));
+    let raw = class.call0();
+    // A failed call may leave the state behind; do not keep its connection open.
+    drop(PENDING_RAW.with_borrow_mut(Option::take));
+    raw
 }
 
 #[pyclass(module = "requests._requests_rust")]
@@ -2834,7 +2882,7 @@ fn canonical_socks_proxy_manager_is_pristine(
             &manager.getattr("key_fn_by_scheme")?,
             &state.key_fn_by_scheme,
         )?
-        || !manager.getattr("proxy_url")?.is(proxy_url)
+        || !same_object(py, &manager.getattr("proxy_url")?, proxy_url)?
         || !canonical_manager_pool_configuration(manager, configuration)?
     {
         return Ok(false);
@@ -4224,7 +4272,7 @@ fn build_python_response(
     let overflowing_content_length = overflowing_content_length(response.raw_headers());
     let headers = response_headers(py, response.raw_headers())?;
     let original_response = original_response(py, response.raw_headers())?;
-    let raw = Py::new(
+    let raw = new_native_raw(
         py,
         NativeAdapterRaw {
             origin_thread: std::thread::current().id(),
@@ -4245,7 +4293,7 @@ fn build_python_response(
             closed: false,
         },
     )?;
-    raw.bind(py).setattr("_request_url", request_url)?;
+    raw.setattr("_request_url", request_url)?;
     Ok(adapter
         .call_method1("build_response", (request, raw))?
         .unbind())
@@ -5091,6 +5139,14 @@ impl NativeAdapterRaw {
 
 #[pymethods]
 impl NativeAdapterRaw {
+    #[cfg(PyPy)]
+    #[new]
+    fn new() -> PyResult<Self> {
+        PENDING_RAW
+            .with_borrow_mut(Option::take)
+            .ok_or_else(|| PyTypeError::new_err("No constructor defined for NativeAdapterRaw"))
+    }
+
     fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
         visit.call(&self.pool)?;
         visit.call(&self.headers)?;
@@ -5122,7 +5178,11 @@ impl NativeAdapterRaw {
     fn __enter__(slf: &Bound<'_, Self>) -> PyResult<Py<Self>> {
         slf.try_borrow()?.ensure_origin_thread()?;
         if slf.getattr("closed")?.is_truthy()? {
-            return Err(PyValueError::new_err("I/O operation on closed file."));
+            return Err(PyValueError::new_err(if cfg!(PyPy) {
+                "I/O operation on closed file"
+            } else {
+                "I/O operation on closed file."
+            }));
         }
         Ok(slf.clone().unbind())
     }
@@ -5389,7 +5449,10 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = module.py();
     let _ = retry_state(py)?;
     let _ = adapter_state(py)?;
+    #[cfg(not(PyPy))]
     module.add_class::<NativeAdapterRaw>()?;
+    #[cfg(PyPy)]
+    module.add("NativeAdapterRaw", native_raw_type(py)?)?;
     module.add_class::<NativeAdapterStream>()?;
     module.add_function(wrap_pyfunction!(_select_proxy_trial, module)?)?;
     module.add_function(wrap_pyfunction!(_retry_policy_snapshot_trial, module)?)?;
