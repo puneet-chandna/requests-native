@@ -72,8 +72,8 @@ Rust-backed Python, and native Rust async/blocking surfaces. Its bounded default
 result is in `benchmarks/results/20260913-local-default.json`, with the earlier
 September 2 result retained; measurements have
 no numeric acceptance gate and do not change compatibility behavior. The new
-[paired release evaluator](benchmarks/README.md) runs locally and on Namespace
-CI with correctness checks, warm-up, repeated base/candidate pairs, an initial
+[paired release evaluator](benchmarks/README.md) runs locally and in GitHub
+Actions with correctness checks, warm-up, repeated base/candidate pairs, an initial
 20% performance budget and unchanged-oracle controls. Regressions and
 inconclusive evidence fail release qualification. Paths in
 the public record use portable repository/oracle placeholders while preserving

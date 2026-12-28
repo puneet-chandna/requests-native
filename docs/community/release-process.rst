@@ -100,7 +100,7 @@ candidate, with a recorded baseline. Release workflows accept ``passed`` or
 complete ``inconclusive`` evidence with a visible warning under the owner's
 approved policy. Run
 ``.venv/bin/python benchmarks/evaluate.py --base <baseline> --candidate HEAD --gate``
-locally, or dispatch ``Release performance qualification`` on Namespace CI.
+locally, or dispatch ``Release performance qualification`` on GitHub Actions.
 Retain the raw reports, comparison and logs. The statistical CLI keeps its
 strict exit behavior and leaves raw statuses, ratios and 95% intervals
 unchanged. Confirmed native regressions block release even when unstable

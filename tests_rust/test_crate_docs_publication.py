@@ -178,7 +178,7 @@ def test_crate_upload_protects_exact_source_and_exposes_token_only_after_validat
     assert workflow["concurrency"]["cancel-in-progress"] is False
     assert set(workflow["jobs"]) == {"publish"}
     job = workflow["jobs"]["publish"]
-    assert job["runs-on"] == "namespace-profile-puneet-chandna"
+    assert job["runs-on"] == "ubuntu-24.04"
     assert job["environment"]["name"] == "crates-io"
     steps = job["steps"]
     token = [i for i, step in enumerate(steps) if "CRATES_IO_API_TOKEN" in str(step)]

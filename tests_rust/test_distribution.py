@@ -1162,9 +1162,7 @@ def test_wheel_workflow_builds_and_smokes_the_complete_supported_matrix() -> Non
     assert "concurrency" not in helper
     assert set(helper["jobs"]) == {"wheel"}
     job = helper["jobs"]["wheel"]
-    assert job["runs-on"] == (
-        "${{ startsWith(inputs.os, 'ubuntu-') && 'namespace-profile-puneet-chandna' || inputs.os }}"
-    )
+    assert job["runs-on"] == "${{ inputs.os }}"
     assert "strategy" not in job
     ordered_names = [step.get("name") for step in job["steps"]]
     steps = {step.get("name"): step for step in job["steps"]}
@@ -1291,7 +1289,7 @@ def test_non_release_workflows_cancel_stale_runs_and_limit_safe_triggers() -> No
     tests = load_workflow("run-tests.yml")
     test_triggers = tests.get("on", tests.get(True))
     build = tests["jobs"]["build"]
-    assert build["runs-on"] == "namespace-profile-puneet-chandna"
+    assert build["runs-on"] == "ubuntu-24.04"
     assert "strategy" not in build
     assert tests["concurrency"]["cancel-in-progress"] is True
     assert set(tests["jobs"]) == {"build", "no_chardet", "urllib3"}
@@ -1997,7 +1995,7 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
         "actions/runs/$SOURCE_RUN/artifacts?per_page=100"
         in manifest_by_name["Fetch GitHub artifact metadata"]["run"]
     )
-    assert manifest["runs-on"] == "namespace-profile-puneet-chandna"
+    assert manifest["runs-on"] == "ubuntu-24.04"
     assert manifest["steps"][-2]["name"] == "Verify complete release set"
     release_upload = manifest["steps"][-1]
     assert release_upload["name"] == "Upload complete release set"
@@ -2543,7 +2541,7 @@ def test_core_publication_separates_source_driver_and_protected_token() -> None:
     assert jobs["publish"]["needs"] == "qualify"
     assert jobs["publish"]["environment"]["name"] == "crates-io"
     for job in jobs.values():
-        assert job["runs-on"] == "namespace-profile-puneet-chandna"
+        assert job["runs-on"] == "ubuntu-24.04"
         steps = job["steps"]
         installs = [
             index

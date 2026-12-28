@@ -38,7 +38,7 @@ Run source CI locally before pushing
 
 Use an existing development environment with the pinned runtime/test dependencies,
 maturin 1.15.0, and a frozen oracle checkout. On Linux, the source job's main checks can run
-without GitHub or Namespace. Keep temporary pytest projects outside this Git
+without GitHub. Keep temporary pytest projects outside this Git
 checkout: otherwise nested pytest commands can discover its configuration and
 produce different module and JUnit identities. Use a fresh artifact directory
 so a repeated build preserves older artifacts::
@@ -68,7 +68,7 @@ environment while tests run. Performance evaluation is a separate gate;
 see ``benchmarks/README.md`` and use a dedicated evaluation environment.
 
 ``act`` can validate workflow orchestration locally with an explicit mapping
-from ``namespace-profile-puneet-chandna`` to a Linux container image. A dry run
+from ``ubuntu-24.04`` to a Linux container image. A dry run
 checks the workflow path, not execution of its tests. Container execution also
 depends on tools available in that image and does not qualify Windows or macOS.
 Batch locally validated changes before any necessary remote qualification.

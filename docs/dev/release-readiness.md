@@ -27,8 +27,10 @@ The [comparison](../../benchmarks/release-evidence/core-1.1.0-c6018ad-comparison
 is committed. The ten raw reports belong in the GitHub release as
 `core-1.1.0-c6018ad.tar.gz`, SHA256
 `e4f9ebe3c9cc622c5d3b41b91a3180f7111d566f66c49234733f4bc5e7eae5e0`.
-Hosted CI could not run for this candidate; Linux checks ran locally, and
-Windows, macOS and PyPy were not tested.
+Hosted results, including the Windows, macOS and PyPy wheel matrix, are recorded
+on [pull request 2](https://github.com/puneet-chandna/requests-native/pull/2).
+From this version every job uses a standard GitHub-hosted runner; the
+Namespace references below describe earlier runs.
 
 ## Documentation-only 1.0.1 patch (historical)
 

@@ -13,10 +13,10 @@ except ModuleNotFoundError:  # pragma: no cover - exercised on Python 3.10
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_performance_ci_uses_the_local_command_on_namespace() -> None:
+def test_performance_ci_uses_the_local_command() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/evaluate.yml").read_text())
     job = workflow["jobs"]["evaluate"]
-    assert job["runs-on"] == "namespace-profile-puneet-chandna"
+    assert job["runs-on"] == "ubuntu-24.04"
     steps = {step.get("name"): step for step in job["steps"]}
     run = steps["Evaluate paired revisions"]["run"]
     assert "benchmarks/evaluate.py" in run and "mode=--gate" in run
@@ -32,7 +32,7 @@ def test_performance_ci_uses_the_local_command_on_namespace() -> None:
     assert "benchmarks.test_evaluate" in source_runs
 
 
-def test_linux_jobs_use_namespace_and_other_platforms_keep_github_runners() -> None:
+def test_every_job_uses_a_standard_github_hosted_runner() -> None:
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         jobs = yaml.safe_load(path.read_text())["jobs"]
         for job in jobs.values():
@@ -41,17 +41,14 @@ def test_linux_jobs_use_namespace_and_other_platforms_keep_github_runners() -> N
             runner = job["runs-on"]
             if path.name in {"build-wheel.yml", "bootstrap-matrix.yml"}:
                 source = "inputs.os" if path.name == "build-wheel.yml" else "matrix.os"
-                assert runner == (
-                    "${{ startsWith(" + source + ", 'ubuntu-') && "
-                    "'namespace-profile-puneet-chandna' || " + source + " }}"
-                )
+                assert runner == "${{ " + source + " }}"
             elif path.name in {
                 "compare-windows-tls.yml",
                 "diagnose-windows-testserver.yml",
             }:
                 assert runner == "windows-latest"
             else:
-                assert runner == "namespace-profile-puneet-chandna", path.name
+                assert runner == "ubuntu-24.04", path.name
 
 
 def _core_manifest() -> dict:

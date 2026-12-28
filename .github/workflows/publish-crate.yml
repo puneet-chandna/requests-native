@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   qualify:
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       actions: read
@@ -243,7 +243,7 @@ jobs:
   publish:
     if: ${{ inputs.publish }}
     needs: qualify
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: crates-io

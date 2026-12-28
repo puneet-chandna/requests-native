@@ -37,7 +37,7 @@ jobs:
   sdist:
     if: ${{ inputs.artifact_run_id == '' }}
     name: Build sdist
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -95,7 +95,7 @@ jobs:
     name: Validate release artifact manifest
     needs: [sdist, wheels]
     if: ${{ !cancelled() && (inputs.artifact_run_id != '' || (needs.sdist.result == 'success' && needs.wheels.result == 'success')) }}
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -177,7 +177,7 @@ jobs:
   publication-gates:
     if: ${{ inputs.publish_pypi || inputs.publish_crates }}
     needs: manifest
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -264,7 +264,7 @@ jobs:
   pypi:
     if: ${{ inputs.publish_pypi }}
     needs: [manifest, publication-gates]
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: pypi
@@ -300,7 +300,7 @@ jobs:
   crates:
     if: ${{ inputs.publish_crates }}
     needs: [manifest, publication-gates]
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
       name: crates-io
