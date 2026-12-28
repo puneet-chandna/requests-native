@@ -132,6 +132,7 @@ with requests.Session() as session:
 中位数比值先取每项工作负载在五组配对测量中的比值中位数，再取这 16 个中位数的中位数。
 峰值是报告中单次测量的最高观测值，不代表典型性能；最大比值和最高请求数/秒可能来自不同测量。
 提升幅度随工作负载而异；oracle 对照不稳定，仍存在统计不确定性。
+这些数据针对原生 Rust 客户端。从 Python 调用时，1.1.0 仍比原版 Requests 慢：在一次本地测试中，吞吐量约为其一半。
 请参阅[测量方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)和[对应源码的证据](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)。
 
 ## 兼容性与开发

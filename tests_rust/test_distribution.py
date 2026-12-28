@@ -617,9 +617,9 @@ def test_notice_closes_curated_and_runtime_attribution_requirements() -> None:
     ].split("----- END brotli-decompressor 5.0.3 -----", 1)[0]
     assert "src/context.rs" in brotli_section
     assert "Permission is hereby granted, free of charge" in brotli_section
-    zstd_section = rendered.split("----- BEGIN zstd-sys 2.1.0+zstd.1.5.7 -----", 1)[
+    zstd_section = rendered.split("----- BEGIN zstd-sys 2.1.2+zstd.1.5.7 -----", 1)[
         1
-    ].split("----- END zstd-sys 2.1.0+zstd.1.5.7 -----", 1)[0]
+    ].split("----- END zstd-sys 2.1.2+zstd.1.5.7 -----", 1)[0]
     assert "LICENSE.BSD-3-Clause" in zstd_section
     assert "zstd/LICENSE" in zstd_section
     assert "--- zstd/COPYING" not in zstd_section
@@ -806,11 +806,11 @@ def test_release_sbom_cargo_lock_fallback_matches_tomllib(
         fallback[
             (
                 "serde",
-                "1.0.229",
+                "1.0.230",
                 "registry+https://github.com/rust-lang/crates.io-index",
             )
         ]
-        == "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+        == "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
     )
 
 

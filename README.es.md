@@ -133,6 +133,7 @@ La versión [1.1.0](https://github.com/puneet-chandna/requests-native/releases/t
 Las razones medianas resumen las 16 razones medianas por carga de trabajo calculadas en los cinco pares.
 Los máximos son las observaciones más altas de una sola medición en los informes, no el rendimiento típico; la razón máxima y el máximo de solicitudes por segundo pueden proceder de mediciones distintas.
 Las mejoras varían según la carga; la inestabilidad de los controles del oráculo deja incertidumbre estadística.
+Estas cifras corresponden a los clientes nativos de Rust. Desde Python, 1.1.0 sigue siendo más lento que Requests original: aproximadamente la mitad de su rendimiento en una ejecución local.
 Consulta la [metodología](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) y las [pruebas vinculadas al código fuente exacto](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilidad y desarrollo

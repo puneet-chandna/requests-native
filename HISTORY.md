@@ -15,6 +15,9 @@ Requests Native 1.1.0 (2026-12-29)
   ``REQUESTS_NATIVE_STRICT_ADMISSION=1`` to restore the exhaustive check.
 - Fixed PyPy: every native response, with its connection, was kept alive
   forever, and requests through a SOCKS proxy failed.
+- Updated locked dependencies past published advisories in ``rustls``,
+  ``rustls-webpki``, ``tokio``, ``url`` and ``zstd``. The lockfile covers wheels
+  and source builds; Rust applications should run ``cargo update`` themselves.
 - Added a version-independent protected workflow for publishing the Rust core.
 
 

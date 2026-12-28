@@ -48,7 +48,7 @@ REVIEWED_OBLIGATIONS = {
     "Zlib": "Zlib",
 }
 CURATED_FILES = {
-    ("zstd-sys", "2.1.0+zstd.1.5.7"): (
+    ("zstd-sys", "2.1.2+zstd.1.5.7"): (
         (
             "Bundled Zstandard 1.5.7 C library BSD-3-Clause license",
             "zstd/LICENSE",
@@ -455,7 +455,7 @@ def curated_notices(
 
 def reviewed_obligations(package: dict, expression: str) -> str:
     key = (package["name"], package["version"])
-    if key == ("zstd-sys", "2.1.0+zstd.1.5.7"):
+    if key == ("zstd-sys", "2.1.2+zstd.1.5.7"):
         return "MIT AND BSD-3-Clause"
     try:
         return REVIEWED_OBLIGATIONS[expression]
@@ -528,7 +528,7 @@ def render_notice() -> bytes:
         )
         if (package["name"], package["version"]) == (
             "zstd-sys",
-            "2.1.0+zstd.1.5.7",
+            "2.1.2+zstd.1.5.7",
         ):
             sections.append(
                 "Bundled Zstandard C library selection: BSD-3-Clause\n"

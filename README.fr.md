@@ -133,6 +133,7 @@ La version [1.1.0](https://github.com/puneet-chandna/requests-native/releases/ta
 Les rapports médians résument les 16 médianes par charge de travail calculées sur cinq paires.
 Les pics sont les observations les plus élevées pour une seule mesure dans les rapports, pas les performances typiques ; le rapport maximal et le débit maximal peuvent provenir de mesures différentes.
 Les gains varient selon la charge de travail ; les contrôles de l'oracle sont instables, ce qui laisse une incertitude statistique.
+Ces chiffres concernent les clients Rust natifs. Depuis Python, la version 1.1.0 reste plus lente que Requests d’origine : environ la moitié de son débit lors d’une exécution locale.
 Consultez la [méthodologie](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) et les [preuves liées aux sources exactes](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilité et développement
