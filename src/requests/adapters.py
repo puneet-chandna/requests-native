@@ -803,10 +803,11 @@ def _drop_rust_adapter_trial(identity: int) -> None:
 def _trial_http_adapter_init(self: HTTPAdapter, *args: Any, **kwargs: Any) -> None:
     with _suspend_public_facade_dispatch():
         _HTTP_ADAPTER_COMPAT_INIT(self, *args, **kwargs)
+    # The first send registers the adapter with the native transport. A session
+    # builds two adapters and usually needs one of them.
     result = _public_facade_dispatch("adapter", self, "construct", args, kwargs)
     if result is not NotImplemented:
         return result
-    _register_rust_adapter_trial(self)
 
 
 def _register_rust_adapter_trial(self: HTTPAdapter) -> None:

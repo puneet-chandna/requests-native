@@ -379,6 +379,7 @@ def test_task17_adapter_registration_is_stable_until_close_and_readmission() -> 
 
     from tests_differential.test_adapters import loopback, prepared
 
+    from requests._rust_public import register_adapter
     from requests.adapters import HTTPAdapter, _rust_adapter_trial
 
     with loopback(
@@ -387,6 +388,8 @@ def test_task17_adapter_registration_is_stable_until_close_and_readmission() -> 
         (200, {}, b"third"),
     ) as (server, url):
         adapter = HTTPAdapter()
+        assert weakref.getweakrefs(adapter) == []
+        register_adapter(adapter)
         initial = weakref.getweakrefs(adapter)
         assert len(initial) == 1
 
@@ -449,10 +452,12 @@ def test_task17_public_admission_adopts_live_proxy_adapter_registration() -> Non
 
 def test_task17_stale_adapter_callback_cannot_drop_readmitted_registration() -> None:
     import requests
+    from requests._rust_public import register_adapter
     from requests.adapters import HTTPAdapter
 
     extension = requests._requests_rust
     adapter = HTTPAdapter()
+    register_adapter(adapter)
     stale_reference = extension._adapter_reference_trial(adapter)
     assert stale_reference is not None
     stale_callback = stale_reference.__callback__

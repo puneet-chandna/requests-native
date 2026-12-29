@@ -52,14 +52,17 @@ def _trial_enabled() -> bool:
     return bool(getattr(_TRIAL_STATE, "depth", 0))
 
 
-@contextmanager
-def suspend_dispatch():
-    previous = getattr(_TRIAL_STATE, "suspended", 0)
-    _TRIAL_STATE.suspended = previous + 1
-    try:
-        yield
-    finally:
-        _TRIAL_STATE.suspended = previous
+class suspend_dispatch:
+    """Keep facade calls made by a constructor on their Python path."""
+
+    __slots__ = ("_previous",)
+
+    def __enter__(self) -> None:
+        self._previous = getattr(_TRIAL_STATE, "suspended", 0)
+        _TRIAL_STATE.suspended = self._previous + 1
+
+    def __exit__(self, *_exception: object) -> None:
+        _TRIAL_STATE.suspended = self._previous
 
 
 class owner_access:
@@ -276,26 +279,11 @@ def _new_reference(
             return
         _requests_rust._adapter_drop_reference_trial(key, reference)
 
-    before = {id(reference) for reference in weakref.getweakrefs(owner)}
     from . import _requests_rust
 
     try:
-        admitted = _requests_rust._adapter_register_trial(owner, callback)
-    except AttributeError:
-        return None
-    if not admitted:
-        return None
-    created = next(
-        (
-            reference
-            for reference in weakref.getweakrefs(owner)
-            if id(reference) not in before
-        ),
-        None,
-    )
-    if created is not None:
-        return created
-    try:
+        if not _requests_rust._adapter_register_trial(owner, callback):
+            return None
         existing = _requests_rust._adapter_reference_trial(owner)
     except AttributeError:
         return None
@@ -463,8 +451,8 @@ _PYTHON_SESSION_OPERATIONS = frozenset(
 )
 
 
-# The adapter seam only implements "send" too. Constructing an adapter still
-# admits it, so that the proof dates from before user code could reach it.
+# The adapter seam only implements "send" too. The first send admits an adapter,
+# and only if its pool manager is still as the constructor left it.
 _PYTHON_ADAPTER_OPERATIONS = frozenset({"close", "construct"})
 
 
@@ -490,8 +478,6 @@ def dispatch(
             and operation in _PYTHON_ADAPTER_OPERATIONS
             and not getattr(_TRIAL_STATE, "depth", 0)
         ):
-            if operation == "construct":
-                _admit(subject)
             return NotImplemented
         _admit(subject)
     with owner_access(subject) as allowed:

@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use pyo3::PyTraverseError;
@@ -80,6 +80,9 @@ struct AdapterState {
     prepared_getattribute: Py<PyAny>,
     poolmanager_type: Py<PyAny>,
     poolmanager_behavior: BehaviorProof,
+    manager_shape: ObjectShape,
+    pools_behavior: BehaviorProof,
+    pools_shape: ObjectShape,
     poolmanager_module: Py<PyAny>,
     proxy_manager_behavior: BehaviorProof,
     socks_manager_behavior: BehaviorProof,
@@ -130,6 +133,9 @@ struct PoolRealm {
 }
 
 type ObjectItems = Vec<(Py<PyAny>, Py<PyAny>)>;
+
+/// The instance attributes a constructor leaves behind, with their types.
+type ObjectShape = Vec<(Py<PyString>, Py<PyType>)>;
 
 struct CallableProof {
     function: Py<PyAny>,
@@ -284,6 +290,15 @@ struct ManagerRecord {
     pools: Arc<ManagerPoolsProof>,
 }
 
+/// A manager that a parent process had registered, with its visible pools.
+///
+/// Weak references keep neither alive in a child that drops its adapter.
+struct InheritedManager {
+    identity: usize,
+    manager: Py<PyAny>,
+    visible_pools: Vec<Py<PyAny>>,
+}
+
 struct AdapterPoolSelection {
     pool: Arc<AdapterPool>,
     identity: usize,
@@ -291,11 +306,14 @@ struct AdapterPoolSelection {
 }
 
 static ADAPTER_POOLS: OnceLock<Mutex<HashMap<usize, SideEntry>>> = OnceLock::new();
+/// Registrations a forked child found, kept so that its adapters can register
+/// again although their managers have been used.
+static INHERITED_MANAGERS: Mutex<Vec<InheritedManager>> = Mutex::new(Vec::new());
 static ADAPTER_PID: AtomicU64 = AtomicU64::new(0);
 static NEXT_ADAPTER_LIFECYCLE_EPOCH: AtomicU64 = AtomicU64::new(1);
 const MANAGER_PROOF_ATTEMPTS: usize = 8;
 
-fn ensure_adapter_process() -> PyResult<()> {
+fn ensure_adapter_process(py: Python<'_>) -> PyResult<()> {
     let pid = u64::from(std::process::id());
     if ADAPTER_PID.load(Ordering::Acquire) == pid {
         return Ok(());
@@ -311,15 +329,69 @@ fn ensure_adapter_process() -> PyResult<()> {
     NEXT_ADAPTER_LIFECYCLE_EPOCH.store(1, Ordering::Release);
     ADAPTER_PID.store(pid, Ordering::Release);
     drop(table);
+    let managers = inherited
+        .values()
+        .map(|entry| InheritedManager::new(py, &entry.manager))
+        .collect::<PyResult<Vec<_>>>();
     for entry in inherited.into_values() {
         clear_realms(entry);
     }
+    let previous = std::mem::replace(&mut *inherited_managers()?, managers?);
+    drop(previous);
     Ok(())
 }
 
+fn inherited_managers() -> PyResult<MutexGuard<'static, Vec<InheritedManager>>> {
+    INHERITED_MANAGERS
+        .lock()
+        .map_err(|_| PyRuntimeError::new_err("inherited manager list lock poisoned"))
+}
+
+impl InheritedManager {
+    fn new(py: Python<'_>, record: &ManagerRecord) -> PyResult<Self> {
+        let weak = |value: &Py<PyAny>| weak_reference(value.bind(py));
+        Ok(Self {
+            identity: python_identity(py, record.proof.manager.bind(py))?,
+            manager: weak(&record.proof.manager)?,
+            visible_pools: record
+                .pools
+                .visible_pools
+                .iter()
+                .map(|(_, pool)| weak(pool))
+                .collect::<PyResult<_>>()?,
+        })
+    }
+
+    fn describes(
+        &self,
+        manager: &Bound<'_, PyAny>,
+        visible_pools: &[(Py<PyAny>, Py<PyAny>)],
+    ) -> PyResult<bool> {
+        let py = manager.py();
+        if !self.manager.bind(py).call0()?.is(manager)
+            || self.visible_pools.len() != visible_pools.len()
+        {
+            return Ok(false);
+        }
+        for (expected, (_, current)) in self.visible_pools.iter().zip(visible_pools) {
+            if !expected.bind(py).call0()?.is(current.bind(py)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn weak_reference(value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    Ok(PyModule::import(value.py(), "weakref")?
+        .getattr("ref")?
+        .call1((value,))?
+        .unbind())
+}
+
 #[pyfunction]
-fn _adapter_fork_reset_trial() -> PyResult<()> {
-    ensure_adapter_process()
+fn _adapter_fork_reset_trial(py: Python<'_>) -> PyResult<()> {
+    ensure_adapter_process(py)
 }
 
 // Python GC may drop these owned, Send + Sync fields on any attached thread.
@@ -1577,6 +1649,15 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     let poolmanager_type = adapters.getattr("PoolManager")?;
     let poolmanager_module = PyModule::import(py, "urllib3.poolmanager")?;
     let poolmanager_behavior = behavior_proof(py, &poolmanager_type)?;
+    let construction = PyDict::new(py);
+    construction.set_item("num_pools", 1)?;
+    construction.set_item("maxsize", 1)?;
+    construction.set_item("block", false)?;
+    let built_manager = poolmanager_type.call((), Some(&construction))?;
+    let built_pools = built_manager.getattr("pools")?;
+    let manager_shape = object_shape(&built_manager)?;
+    let pools_behavior = behavior_proof(py, built_pools.get_type().as_any())?;
+    let pools_shape = object_shape(&built_pools)?;
     let proxy_manager_behavior = behavior_proof(py, &poolmanager_module.getattr("ProxyManager")?)?;
     let socks_manager = adapters.getattr("SOCKSProxyManager")?;
     let socks_manager_behavior = behavior_proof(py, &socks_manager)?;
@@ -1639,6 +1720,9 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
         prepared_getattribute,
         poolmanager_type: poolmanager_type.unbind(),
         poolmanager_behavior,
+        manager_shape,
+        pools_behavior,
+        pools_shape,
         poolmanager_module: poolmanager_module.into_any().unbind(),
         proxy_manager_behavior,
         socks_manager_behavior,
@@ -2306,13 +2390,13 @@ fn native_send_input(
     }))
 }
 
-fn adapter_id(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<usize> {
+fn python_identity(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<usize> {
     if cfg!(not(PyPy)) {
-        return Ok(object_identity(adapter));
+        return Ok(object_identity(value));
     }
     PyModule::import(py, "builtins")?
         .getattr("id")?
-        .call1((adapter,))?
+        .call1((value,))?
         .extract()
 }
 
@@ -3191,6 +3275,78 @@ fn manager_identity_is_pristine(py: Python<'_>, manager: &Bound<'_, PyAny>) -> P
     Ok(true)
 }
 
+fn object_shape(value: &Bound<'_, PyAny>) -> PyResult<ObjectShape> {
+    value
+        .getattr("__dict__")?
+        .cast_into::<PyDict>()?
+        .iter()
+        .map(|(name, value)| {
+            Ok((
+                name.cast_into::<PyString>()?.unbind(),
+                value.get_type().unbind(),
+            ))
+        })
+        .collect()
+}
+
+fn object_has_shape(value: &Bound<'_, PyAny>, shape: &ObjectShape) -> PyResult<bool> {
+    let py = value.py();
+    let dictionary = value.getattr(intern!(py, "__dict__"))?;
+    let Ok(dictionary) = dictionary.cast_exact::<PyDict>() else {
+        return Ok(false);
+    };
+    if dictionary.len() != shape.len() {
+        return Ok(false);
+    }
+    for (name, expected) in shape {
+        let Some(current) = dictionary.get_item(name)? else {
+            return Ok(false);
+        };
+        if !current.get_type().is(expected.bind(py)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether nobody has touched `manager` since its constructor returned.
+///
+/// An adapter registers on its first send. User code can reach the manager
+/// before that, so anything the constructor did not leave there, including a
+/// visible pool, keeps the adapter on the Python transport. The remaining values
+/// are compared by `manager_configuration_is_pristine` and `manager_proof`.
+fn manager_is_as_built(py: Python<'_>, manager: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let state = adapter_state(py)?;
+    if !object_has_shape(manager, &state.manager_shape)? {
+        return Ok(false);
+    }
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    if !pools
+        .get_type()
+        .as_any()
+        .is(state.pools_behavior.object.bind(py))
+        || !behavior_proof_is_pristine(py, pools.get_type().as_any(), &state.pools_behavior)?
+        || !object_has_shape(&pools, &state.pools_shape)?
+    {
+        return Ok(false);
+    }
+    let visible_pools = visible_pools(manager)?;
+    if visible_pools.is_empty() {
+        return Ok(true);
+    }
+    // A child process finds the pools that its parent opened.
+    let identity = python_identity(py, manager)?;
+    let candidates = inherited_managers()?
+        .extract_if(.., |candidate| candidate.identity == identity)
+        .collect::<Vec<_>>();
+    for candidate in candidates {
+        if candidate.describes(manager, &visible_pools)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn manager_configuration_is_pristine(
     adapter: &Bound<'_, PyAny>,
     manager: &Bound<'_, PyAny>,
@@ -3251,8 +3407,8 @@ fn exact_dict_snapshot_is_current(
 }
 
 fn registered_adapter_pristine(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<bool> {
-    ensure_adapter_process()?;
-    let identity = adapter_id(py, adapter)?;
+    ensure_adapter_process(py)?;
+    let identity = python_identity(py, adapter)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
         let (
@@ -3357,7 +3513,7 @@ fn _adapter_register_trial(
     adapter: &Bound<'_, PyAny>,
     callback: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -3365,7 +3521,7 @@ fn _adapter_register_trial(
     {
         return Ok(false);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let existing_reference = {
         let table = table
@@ -3383,6 +3539,7 @@ fn _adapter_register_trial(
     let manager = adapter.getattr("poolmanager")?;
     if !manager_identity_is_pristine(py, &manager)?
         || !manager_configuration_is_pristine(adapter, &manager)?
+        || !manager_is_as_built(py, &manager)?
     {
         return Ok(false);
     }
@@ -3436,7 +3593,7 @@ fn _adapter_reference_trial(
     py: Python<'_>,
     adapter: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Py<PyAny>>> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -3444,7 +3601,7 @@ fn _adapter_reference_trial(
     {
         return Ok(None);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let weak_adapter = {
         let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
         let table = table
@@ -3470,7 +3627,7 @@ fn record_visible_proxy_manager(
     expected_lifecycle_epoch: u64,
     configuration: ProxyManagerConfiguration,
 ) -> PyResult<bool> {
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
         let (proof_revision, proxy_mapping, expected_managers) = {
@@ -3669,8 +3826,8 @@ fn record_visible_direct_manager(
 }
 
 #[pyfunction]
-fn _adapter_drop_trial(identity: usize) -> PyResult<usize> {
-    ensure_adapter_process()?;
+fn _adapter_drop_trial(py: Python<'_>, identity: usize) -> PyResult<usize> {
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut table = table
         .lock()
@@ -3690,7 +3847,7 @@ fn _adapter_drop_reference_trial(
     identity: usize,
     reference: &Bound<'_, PyAny>,
 ) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut table = table
         .lock()
@@ -3733,7 +3890,7 @@ fn clear_realm(realm: PoolRealm) {
 }
 
 fn reap_adapter_pools(py: Python<'_>) -> PyResult<()> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let candidates = {
         let table = registry
@@ -3781,9 +3938,9 @@ fn adapter_pool(
     adapter: &Bound<'_, PyAny>,
     input: &NativeSendInput,
 ) -> PyResult<Result<AdapterPoolSelection, String>> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     reap_adapter_pools(py)?;
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let poolmanager = adapter.getattr("poolmanager")?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let (lifecycle_epoch, weak_adapter, manager_address, has_pool) = {
@@ -4856,7 +5013,7 @@ fn _adapter_facade_trial(
 
 #[pyfunction]
 fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -4864,7 +5021,7 @@ fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<
     {
         return Ok(0);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     reap_adapter_pools(py)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
@@ -4961,7 +5118,7 @@ fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<
 
 #[pyfunction]
 fn _adapter_pool_side_table_trial(py: Python<'_>) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let table = table
         .lock()

@@ -6,6 +6,7 @@ import gc
 import gzip
 import importlib
 import inspect
+import os
 import pickle
 import random
 import socket
@@ -24,6 +25,7 @@ from urllib3.util.retry import Retry
 
 import requests
 from requests import adapters
+from requests._rust_public import register_adapter
 from requests.adapters import HTTPAdapter, _rust_adapter_trial
 from requests.exceptions import RetryError
 from requests.models import PreparedRequest
@@ -2020,6 +2022,7 @@ def test_in_place_main_manager_mapping_mutations_fall_back_then_restore(monkeypa
 def test_equal_but_distinct_manager_mapping_key_falls_back(monkeypatch):
     marker = object()
     adapter = HTTPAdapter()
+    assert register_adapter(adapter) is not None
     mapping = adapter.poolmanager.connection_pool_kw
     original_items = list(mapping.items())
     original_key = next(key for key in mapping if key == "maxsize")
@@ -2224,9 +2227,174 @@ def test_proxy_manager_mutation_after_creation_falls_back_then_restores(monkeypa
         assert server.requests == 2
 
 
+class _TracingLock:
+    def __init__(self):
+        self.entered = 0
+
+    def __enter__(self):
+        self.entered += 1
+
+    def __exit__(self, *_exception):
+        return None
+
+
+class _TracingContainer(OrderedDict):
+    pass
+
+
+def _tamper_method(adapter):
+    adapter.poolmanager.connection_from_url = lambda url: None
+
+
+def _tamper_pools_method(adapter):
+    adapter.poolmanager.pools.get = lambda key: None
+
+
+def _tamper_lock(adapter):
+    adapter.poolmanager.pools.lock = _TracingLock()
+
+
+def _tamper_container(adapter):
+    adapter.poolmanager.pools._container = _TracingContainer()
+
+
+def _tamper_visible_pool(adapter):
+    adapter.poolmanager.connection_from_url("http://example.test/")
+
+
+def _tamper_pool_option(adapter):
+    adapter.poolmanager.connection_pool_kw["socket_options"] = []
+
+
+def _tamper_header(adapter):
+    adapter.poolmanager.headers["X-Default"] = "1"
+
+
+def _tamper_manager_class(adapter):
+    class Manager(urllib3.PoolManager):
+        pass
+
+    adapter.poolmanager = Manager(num_pools=10, maxsize=10, block=False)
+
+
+def _tamper_proxy_manager(adapter):
+    adapter.proxy_manager["http://proxy.test"] = adapter.poolmanager
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        _tamper_method,
+        _tamper_pools_method,
+        _tamper_lock,
+        _tamper_container,
+        _tamper_visible_pool,
+        _tamper_pool_option,
+        _tamper_header,
+        _tamper_manager_class,
+        _tamper_proxy_manager,
+    ],
+)
+@pytest.mark.parametrize("closed_first", [False, True])
+def test_changes_made_before_the_first_send_keep_the_python_transport(
+    monkeypatch, tamper, closed_first
+):
+    marker = object()
+    adapter = HTTPAdapter()
+    if closed_first:
+        adapter.close()
+    assert weakref.getweakrefs(adapter) == []
+    tamper(adapter)
+    monkeypatch.setattr(adapters, "_HTTP_ADAPTER_COMPAT_SEND", lambda *a, **k: marker)
+
+    assert adapter.send(prepared("http://example.test/")) is marker
+    assert weakref.getweakrefs(adapter) == []
+
+
+def test_first_send_registers_an_untouched_adapter():
+    with loopback((200, {}, b"first"), (200, {}, b"second")) as (server, url):
+        with requests.Session() as session:
+            assert all(not weakref.getweakrefs(a) for a in session.adapters.values())
+            response = session.get(url)
+            assert type(response.raw).__module__ == "requests._requests_rust"
+            assert response.content == b"first"
+            assert len(weakref.getweakrefs(session.get_adapter("http://a"))) == 1
+            assert weakref.getweakrefs(session.get_adapter("https://a")) == []
+            assert session.get(url).content == b"second"
+        assert len(server.clients) == 1
+
+
+_FORKED_ADAPTER_CASE = r"""
+import json, os, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
+import requests
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"ok")
+
+    def log_message(self, *args):
+        pass
+
+
+def transport(session, url):
+    response = session.get(url)
+    assert response.content == b"ok"
+    return type(response.raw).__module__
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{server.server_port}/"
+used, changed = requests.Session(), requests.Session()
+for session in (used, changed):
+    session.trust_env = False
+    transport(session, url)
+read_fd, write_fd = os.pipe()
+child = os.fork()
+if child == 0:
+    status = 1
+    try:
+        os.close(read_fd)
+        changed.get_adapter(url).poolmanager.connection_from_url("http://b.test/")
+        observed = [transport(used, url), transport(used, url), transport(changed, url)]
+        os.write(write_fd, json.dumps(observed).encode())
+        status = 0
+    finally:
+        os._exit(status)
+os.close(write_fd)
+observed = os.read(read_fd, 4096)
+os.close(read_fd)
+_, status = os.waitpid(child, 0)
+server.shutdown()
+server.server_close()
+result = SimpleNamespace(
+    child=json.loads(observed or b"null"), exited=os.waitstatus_to_exitcode(status)
+)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_forked_child_registers_an_adapter_its_parent_used():
+    run = run_rewrite_case({"source": _FORKED_ADAPTER_CASE})
+    assert run.observations["exception"] is None
+    assert run.observations["result"]["public_state"] == {
+        "child": ["requests._requests_rust"] * 2 + ["urllib3.response"],
+        "exited": 0,
+    }
+
+
 def test_nested_main_pool_container_mutations_fall_back_then_restore(monkeypatch):
     marker = object()
     adapter = HTTPAdapter()
+    assert register_adapter(adapter) is not None
     pools = adapter.poolmanager.pools
     monkeypatch.setattr(adapters, "_HTTP_ADAPTER_COMPAT_SEND", lambda *a, **k: marker)
     mutations = [
@@ -4623,6 +4791,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from requests import adapters
+from requests._rust_public import register_adapter
 from requests.adapters import HTTPAdapter, _rust_adapter_trial
 from requests.models import PreparedRequest
 
@@ -4659,6 +4828,7 @@ server_thread = threading.Thread(target=server.serve_forever, daemon=True)
 server_thread.start()
 proxy_url = f"http://127.0.0.1:{server.server_port}"
 adapter = HTTPAdapter()
+assert register_adapter(adapter) is not None
 mapping_kind = MAPPING_KIND
 adapter.proxy_manager = (
     {} if mapping_kind == "exact replacement" else AlternatingCopyDict()
