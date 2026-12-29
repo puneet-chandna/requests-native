@@ -122,18 +122,18 @@ Current Windows checks passed without accepted TLS failures; the unreproduced hi
 
 ## Performance
 
-The published 1.0.0 Rust core was measured in a local loopback comparison in five pairs, with 16 matched workloads per native client.
-Version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) changes the runtime; these figures describe 1.0.0, not a new measurement.
+Version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) was measured against original Requests 2.34.2 and version 1.1.0 in a local loopback comparison in five pairs, with 16 matched workloads per client.
 
-| Native client | Median throughput ratio vs original Requests | Max observed throughput ratio vs original Requests | Peak observed throughput (requests/s) | Median throughput ratio vs beta |
+| Client | Median throughput ratio vs original Requests | Max observed throughput ratio vs original Requests | Peak observed throughput (requests/s) | Median throughput ratio vs 1.1.0 |
 | --- | --- | --- | --- | --- |
-| Async | 2.65x | 11.92x | 13,479 | 1.005x |
-| Blocking | 2.23x | 9.96x | 10,513 | 1.055x |
+| Rust async | 3.25x | 11.35x | 20,216 | 1.02x |
+| Rust blocking | 3.50x | 11.53x | 17,557 | 1.16x |
+| Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
 Median ratios summarize the 16 per-workload median ratios across five pairs.
 Peaks are the highest single-report observations, not typical performance; the maximum ratio and peak requests/s can come from different observations.
 Gains vary by workload; unstable oracle controls leave statistical uncertainty.
-These figures are for the native Rust clients. Called from Python, 1.1.1 reached 1.1 to 1.6 times the speed of original Requests on reused connections and 0.92 to 1.12 times for one-off requests, in three local runs.
+From Python, median speed by workload was 1.26 to 1.64 times original Requests on reused connections and 0.95 to 1.15 times for one-off requests.
 See the [methodology](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) and [exact-source evidence](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibility and development

@@ -122,18 +122,18 @@ Les vérifications Windows actuelles ont réussi sans accepter d'échecs TLS ; l
 
 ## Performances
 
-Le cœur Rust 1.0.0 publié a été mesuré sur cinq paires dans une comparaison en boucle locale, avec 16 charges de travail correspondantes pour chaque client natif.
-La version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) modifie l'implémentation ; ces chiffres décrivent 1.0.0 et ne constituent pas une nouvelle mesure.
+La version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) a été mesurée face à Requests d'origine 2.34.2 et à la version 1.1.0 sur cinq paires dans une comparaison en boucle locale, avec 16 charges de travail correspondantes pour chaque client.
 
-| Client natif | Rapport médian de débit par rapport à Requests d'origine | Rapport maximal observé par rapport à Requests d'origine | Débit maximal observé (requêtes/s) | Rapport médian de débit par rapport à la bêta |
+| Client | Rapport médian de débit par rapport à Requests d'origine | Rapport maximal observé par rapport à Requests d'origine | Débit maximal observé (requêtes/s) | Rapport médian de débit par rapport à 1.1.0 |
 | --- | --- | --- | --- | --- |
-| Asynchrone | 2.65x | 11.92x | 13,479 | 1.005x |
-| Bloquant | 2.23x | 9.96x | 10,513 | 1.055x |
+| Rust asynchrone | 3.25x | 11.35x | 20,216 | 1.02x |
+| Rust bloquant | 3.50x | 11.53x | 17,557 | 1.16x |
+| Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
 Les rapports médians résument les 16 médianes par charge de travail calculées sur cinq paires.
 Les pics sont les observations les plus élevées pour une seule mesure dans les rapports, pas les performances typiques ; le rapport maximal et le débit maximal peuvent provenir de mesures différentes.
 Les gains varient selon la charge de travail ; les contrôles de l'oracle sont instables, ce qui laisse une incertitude statistique.
-Ces chiffres concernent les clients Rust natifs. Depuis Python, la version 1.1.1 a atteint 1,1 à 1,6 fois la vitesse de Requests d’origine avec des connexions réutilisées et 0,92 à 1,12 fois pour des requêtes isolées, lors de trois exécutions locales.
+Depuis Python, la vitesse médiane par charge de travail a atteint 1,26 à 1,64 fois celle de Requests d'origine avec des connexions réutilisées et 0,95 à 1,15 fois pour des requêtes isolées.
 Consultez la [méthodologie](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) et les [preuves liées aux sources exactes](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilité et développement

@@ -122,18 +122,18 @@ Las comprobaciones actuales de Windows pasaron sin aceptar fallos de TLS; la [in
 
 ## Rendimiento
 
-El núcleo de Rust publicado en 1.0.0 se midió en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente nativo.
-La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) cambia la implementación; estas cifras describen 1.0.0 y no son una medición nueva.
+La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) se midió frente a Requests original 2.34.2 y a la versión 1.1.0 en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente.
 
-| Cliente nativo | Razón mediana de solicitudes por segundo frente a Requests original | Razón máxima observada frente a Requests original | Máximo observado de solicitudes por segundo | Razón mediana de solicitudes por segundo frente a la beta |
+| Cliente | Razón mediana de solicitudes por segundo frente a Requests original | Razón máxima observada frente a Requests original | Máximo observado de solicitudes por segundo | Razón mediana de solicitudes por segundo frente a 1.1.0 |
 | --- | --- | --- | --- | --- |
-| Asíncrono | 2.65x | 11.92x | 13,479 | 1.005x |
-| Bloqueante | 2.23x | 9.96x | 10,513 | 1.055x |
+| Rust asíncrono | 3.25x | 11.35x | 20,216 | 1.02x |
+| Rust bloqueante | 3.50x | 11.53x | 17,557 | 1.16x |
+| Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
 Las razones medianas resumen las 16 razones medianas por carga de trabajo calculadas en los cinco pares.
 Los máximos son las observaciones más altas de una sola medición en los informes, no el rendimiento típico; la razón máxima y el máximo de solicitudes por segundo pueden proceder de mediciones distintas.
 Las mejoras varían según la carga; la inestabilidad de los controles del oráculo deja incertidumbre estadística.
-Estas cifras corresponden a los clientes nativos de Rust. Desde Python, 1.1.1 alcanzó entre 1,1 y 1,6 veces la velocidad de Requests original con conexiones reutilizadas y entre 0,92 y 1,12 veces en solicitudes aisladas, en tres ejecuciones locales.
+Desde Python, la velocidad mediana por carga de trabajo fue de 1,26 a 1,64 veces la de Requests original con conexiones reutilizadas y de 0,95 a 1,15 veces en solicitudes aisladas.
 Consulta la [metodología](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) y las [pruebas vinculadas al código fuente exacto](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilidad y desarrollo

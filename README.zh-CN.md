@@ -121,18 +121,18 @@ with requests.Session() as session:
 
 ## 性能
 
-对已发布的 1.0.0 Rust 核心进行了五组本地回环配对对比测量，每个原生客户端各有 16 项对应的工作负载。
-[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 更改了运行时实现；以下数据针对 1.0.0，并非新的测量结果。
+[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 与原版 Requests 2.34.2 及 1.1.0 版进行了五组本地回环配对对比测量，每个客户端各有 16 项对应的工作负载。
 
-| 原生客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 beta 版的吞吐量比值中位数 |
+| 客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 1.1.0 的吞吐量比值中位数 |
 | --- | --- | --- | --- | --- |
-| 异步 | 2.65x | 11.92x | 13,479 | 1.005x |
-| 阻塞 | 2.23x | 9.96x | 10,513 | 1.055x |
+| Rust 异步 | 3.25x | 11.35x | 20,216 | 1.02x |
+| Rust 阻塞 | 3.50x | 11.53x | 17,557 | 1.16x |
+| Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
 中位数比值先取每项工作负载在五组配对测量中的比值中位数，再取这 16 个中位数的中位数。
 峰值是报告中单次测量的最高观测值，不代表典型性能；最大比值和最高请求数/秒可能来自不同测量。
 提升幅度随工作负载而异；oracle 对照不稳定，仍存在统计不确定性。
-这些数据针对原生 Rust 客户端。从 Python 调用时，在三次本地测试中，1.1.1 的速度在复用连接时为原版 Requests 的 1.1 至 1.6 倍，单次请求时为 0.92 至 1.12 倍。
+从 Python 调用时，各工作负载的速度中位数在复用连接时为原版 Requests 的 1.26 至 1.64 倍，单次请求时为 0.95 至 1.15 倍。
 请参阅[测量方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)和[对应源码的证据](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)。
 
 ## 兼容性与开发

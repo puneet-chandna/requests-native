@@ -1259,6 +1259,10 @@ fn accept_retries(
 }
 
 fn read_complete_request(stream: &mut TcpStream) -> Result<Vec<u8>, String> {
+    // Windows gives an accepted socket the listener's nonblocking mode.
+    stream
+        .set_nonblocking(false)
+        .map_err(|error| format!("make request stream blocking: {error}"))?;
     let mut request = Vec::new();
     let mut buffer = [0_u8; 1024];
 
