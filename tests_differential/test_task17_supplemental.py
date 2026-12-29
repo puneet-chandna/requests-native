@@ -1445,7 +1445,9 @@ finally:
             assert all(event[1] is None for event in rewrite_state["cancel_events"])
             assert len({event[2] for event in rewrite_state["cancel_events"]}) == 1
             assert rewrite_state["cancel_outstanding"] == 0
-            assert len(rewrite_state["recovery_events"]) == 3
+            # The head always waits. A body read reaches the runtime only when
+            # its data has not arrived yet.
+            assert 1 <= len(rewrite_state["recovery_events"]) <= 3
             assert all(event[1] is None for event in rewrite_state["recovery_events"])
             assert rewrite_state["recovery_outstanding"] == 0
 
@@ -2096,7 +2098,7 @@ try:
     public("reset"); runtime("reset")
     session = requests.Session()
     with trial():
-        for _ in range(90):
+        for _ in range(300):
             session.get(url).close()
     session.close()
     enabled_public = public("snapshot")
@@ -2121,7 +2123,7 @@ finally:
     state = run.observations["result"]["public_state"]
     assert state["disabled_public"]["outer_entries"] == 0
     assert state["disabled_events"] == []
-    assert state["enabled_public"]["outer_entries"] == 90
+    assert state["enabled_public"]["outer_entries"] == 300
     assert len(state["enabled_public"]["submission_ids"]) == 256
     assert len(state["enabled_events"]) == 256
     assert state["after_public"]["outer_entries"] == 0

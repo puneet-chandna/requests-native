@@ -4773,6 +4773,7 @@ impl SessionRuntimeTracebackRaiser {
 #[pyclass(module = "requests._requests_rust")]
 struct SessionRuntimeSignalHandler {
     marker: Py<PyAny>,
+    delivered: Py<PyAny>,
 }
 
 #[pyclass(module = "requests._requests_rust")]
@@ -4795,6 +4796,11 @@ impl SessionRuntimeSignalHandler {
         _signum: &Bound<'_, PyAny>,
         _frame: &Bound<'_, PyAny>,
     ) -> PyResult<()> {
+        let delivered = self.delivered.bind(py);
+        if delivered.call_method0("is_set")?.is_truthy()? {
+            return Ok(());
+        }
+        delivered.call_method0("set")?;
         let raiser = Py::new(
             py,
             SessionRuntimeBareRaiser {
@@ -4817,6 +4823,7 @@ impl SessionRuntimeSignalHandler {
 struct SessionRuntimeInterrupter {
     ready: Py<PyAny>,
     armed: Py<PyAny>,
+    delivered: Py<PyAny>,
     origin_thread: u64,
 }
 
@@ -4878,18 +4885,30 @@ impl SessionRuntimeInterrupter {
             ));
         }
         let signal = py.import("signal")?;
-        // A process-directed signal can reach this helper instead of the blocked reader.
-        if signal.hasattr("pthread_kill")? {
-            signal.call_method1(
-                "pthread_kill",
-                (self.origin_thread, signal.getattr("SIGINT")?),
-            )?;
-        } else {
-            let os = py.import("os")?;
-            os.call_method1(
-                "kill",
-                (os.call_method0("getpid")?, signal.getattr("SIGINT")?),
-            )?;
+        // A signal that lands just before the operation enters its system call
+        // does not wake that call, so repeat it until the handler has run.
+        for _ in 0..100 {
+            // A process-directed signal can reach this helper instead of the blocked reader.
+            if signal.hasattr("pthread_kill")? {
+                signal.call_method1(
+                    "pthread_kill",
+                    (self.origin_thread, signal.getattr("SIGINT")?),
+                )?;
+            } else {
+                let os = py.import("os")?;
+                os.call_method1(
+                    "kill",
+                    (os.call_method0("getpid")?, signal.getattr("SIGINT")?),
+                )?;
+            }
+            if self
+                .delivered
+                .bind(py)
+                .call_method1("wait", (0.01,))?
+                .is_truthy()?
+            {
+                break;
+            }
         }
         Ok(())
     }
@@ -4910,10 +4929,12 @@ where
     let previous = signal.call_method1("getsignal", (&sigint,))?;
     let threading = py.import("threading")?;
     let armed = threading.getattr("Event")?.call0()?;
+    let delivered = threading.getattr("Event")?.call0()?;
     let handler = Py::new(
         py,
         SessionRuntimeSignalHandler {
             marker: marker.clone().unbind(),
+            delivered: delivered.clone().unbind(),
         },
     )?;
     signal.call_method1("signal", (&sigint, handler))?;
@@ -4922,6 +4943,7 @@ where
         SessionRuntimeInterrupter {
             ready: ready.clone().unbind(),
             armed: armed.clone().unbind(),
+            delivered: delivered.unbind(),
             origin_thread: threading.call_method0("get_ident")?.extract()?,
         },
     )?;

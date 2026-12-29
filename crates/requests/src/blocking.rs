@@ -6,6 +6,7 @@ use std::mem;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -74,6 +75,19 @@ impl BlockingRuntimeDriver {
         F::Output: Send + 'static,
     {
         self.submit_with_notify(future, || {})
+    }
+
+    /// Poll an operation once on the calling thread, inside a reactor's context.
+    ///
+    /// An operation whose input has already arrived finishes here. A pending
+    /// one must be submitted afterwards: this poll registers no usable waker.
+    #[doc(hidden)]
+    pub fn poll_once<F>(&self, future: Pin<&mut F>) -> Poll<F::Output>
+    where
+        F: Future,
+    {
+        let _context = self.next_reactor().enter();
+        future.poll(&mut Context::from_waker(Waker::noop()))
     }
 
     /// Submit a future and run `notify` once its output has been sent to the

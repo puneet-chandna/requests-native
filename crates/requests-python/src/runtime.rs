@@ -1,8 +1,10 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -744,6 +746,39 @@ where
     let wake = receiver.wake();
     let submission = submit_with_notify(&runtime, build(actions), move || wake.notify())?;
     context.drive_with_signal_checker(py, submission, receiver, execute, check_signals)
+}
+
+enum NoAction {}
+enum NoReply {}
+
+impl WorkerPayload for NoAction {}
+impl WorkerPayload for NoReply {}
+
+/// Finish an operation on the calling thread when its input has already
+/// arrived, and hand it to the runtime only when it has to wait.
+///
+/// Handing over costs two thread switches, which is most of the time a small
+/// response body takes. A pending signal still wins over a ready result.
+pub(crate) fn run_ready_or_submit<T, Fut>(py: Python<'_>, future: Fut) -> PyResult<T>
+where
+    T: Send + 'static,
+    Fut: Future<Output = T> + Send + 'static,
+{
+    signal_wins_ready_result(py)?;
+    let mut future = Box::pin(future);
+    let runtime = driver()?;
+    // The runtime reports a panicking task as a stopped worker. Do the same.
+    let polled = catch_unwind(AssertUnwindSafe(|| runtime.poll_once(future.as_mut())))
+        .map_err(|_| task_error(BlockingTaskError::WorkerStopped))?;
+    match polled {
+        Poll::Ready(output) => Ok(output),
+        Poll::Pending => run_with_actions_and_signal_checker(
+            py,
+            move |_actions| future,
+            |_py, action: NoAction| -> NoReply { match action {} },
+            |py| py.check_signals(),
+        ),
+    }
 }
 
 pub(crate) fn run_with_owned_actions<T, A, R, O, Fut, Build, Execute>(

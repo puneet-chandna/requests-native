@@ -32,7 +32,7 @@ use crate::bridge::WorkerPayload;
 use crate::errors::{
     exception_matches, map_decoder_error, map_typed_raw_response_error, map_typed_response_error,
 };
-use crate::runtime::run_with_actions_and_signal_checker;
+use crate::runtime::{run_ready_or_submit, run_with_actions_and_signal_checker};
 
 #[derive(PartialEq)]
 struct RetrySnapshot {
@@ -4823,22 +4823,17 @@ impl NativeAdapterRaw {
         let body = body
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = run_with_actions_and_signal_checker(
-            py,
-            move |_actions| async move {
-                if fill_requested {
-                    body.read_async(amount, allow_encoded_completion).await
-                } else {
-                    body.read_frame_async(
-                        amount.expect("frame reads always have a maximum"),
-                        allow_encoded_completion,
-                    )
-                    .await
-                }
-            },
-            |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-            |py| py.check_signals(),
-        );
+        let result = run_ready_or_submit(py, async move {
+            if fill_requested {
+                body.read_async(amount, allow_encoded_completion).await
+            } else {
+                body.read_frame_async(
+                    amount.expect("frame reads always have a maximum"),
+                    allow_encoded_completion,
+                )
+                .await
+            }
+        });
         match result {
             Ok(Ok((body, bytes))) => {
                 self.body = Some(Mutex::new(body));
@@ -5300,12 +5295,7 @@ impl NativeAdapterRaw {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.closed = true;
             self.decoder_eof = true;
-            let result = run_with_actions_and_signal_checker(
-                py,
-                move |_actions| async move { body.close_async().await },
-                |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-                |py| py.check_signals(),
-            )?;
+            let result = run_ready_or_submit(py, async move { body.close_async().await })?;
             if let Err(error) = result {
                 return Err(map_typed_response_error(
                     py,
