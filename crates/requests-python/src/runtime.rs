@@ -607,9 +607,13 @@ where
     let submission = driver
         .submit_with_notify(future, notify)
         .map_err(driver_error)?;
-    let parent_id = submission
-        .parent_id()
-        .or_else(|| ACTIVE_ORIGIN_SUBMISSION.with(Cell::get));
+    record_submission(driver, submission.id(), submission.parent_id());
+    Ok(submission)
+}
+
+/// Let tests see which native work ran, and inside what other work.
+fn record_submission(driver: &BlockingRuntimeDriver, id: u64, parent_id: Option<u64>) {
+    let parent_id = parent_id.or_else(|| ACTIVE_ORIGIN_SUBMISSION.with(Cell::get));
     if RUNTIME_SUBMISSION_OBSERVATION_ENABLED.load(Ordering::Acquire)
         && let Ok(mut observation) = RUNTIME_SUBMISSION_OBSERVATION
             .get_or_init(|| Mutex::new(RuntimeSubmissionObservation::default()))
@@ -626,15 +630,14 @@ where
             }
             if observation.events.len() < MAX_RUNTIME_SUBMISSION_OBSERVATIONS {
                 observation.events.push(RuntimeSubmissionEvent {
-                    id: submission.id(),
+                    id,
                     parent_id,
                     generation: driver.generation(),
                 });
             }
         }
     }
-    crate::sessions::record_public_runtime_submission(submission.id(), parent_id);
-    Ok(submission)
+    crate::sessions::record_public_runtime_submission(id, parent_id);
 }
 
 #[pyfunction]
@@ -748,18 +751,23 @@ where
     context.drive_with_signal_checker(py, submission, receiver, execute, check_signals)
 }
 
+#[cfg(not(unix))]
 enum NoAction {}
+#[cfg(not(unix))]
 enum NoReply {}
 
+#[cfg(not(unix))]
 impl WorkerPayload for NoAction {}
+#[cfg(not(unix))]
 impl WorkerPayload for NoReply {}
 
-/// Finish an operation on the calling thread when its input has already
-/// arrived, and hand it to the runtime only when it has to wait.
+/// Finish an exchange that needs nothing from Python.
 ///
-/// Handing over costs two thread switches, which is most of the time a small
-/// response body takes. A pending signal still wins over a ready result.
-pub(crate) fn run_ready_or_submit<T, Fut>(py: Python<'_>, future: Fut) -> PyResult<T>
+/// The calling thread does the work itself, because handing it to the runtime
+/// costs two thread switches. It keeps the interpreter while the input has
+/// already arrived and releases it to wait. A pending signal wins over a ready
+/// result, and one that arrives later ends the exchange.
+pub(crate) fn run_exchange<T, Fut>(py: Python<'_>, future: Fut, start: Start) -> PyResult<T>
 where
     T: Send + 'static,
     Fut: Future<Output = T> + Send + 'static,
@@ -768,17 +776,64 @@ where
     let mut future = Box::pin(future);
     let runtime = driver()?;
     // The runtime reports a panicking task as a stopped worker. Do the same.
-    let polled = catch_unwind(AssertUnwindSafe(|| runtime.poll_once(future.as_mut())))
-        .map_err(|_| task_error(BlockingTaskError::WorkerStopped))?;
-    match polled {
-        Poll::Ready(output) => Ok(output),
-        Poll::Pending => run_with_actions_and_signal_checker(
-            py,
-            move |_actions| future,
-            |_py, action: NoAction| -> NoReply { match action {} },
-            |py| py.check_signals(),
-        ),
+    let stopped = |_| task_error(BlockingTaskError::WorkerStopped);
+    if matches!(start, Start::MayBeReady)
+        && let Poll::Ready(output) =
+            catch_unwind(AssertUnwindSafe(|| runtime.poll_once(future.as_mut())))
+                .map_err(stopped)?
+    {
+        return Ok(output);
     }
+    wait_for_exchange(py, &runtime, future).unwrap_or_else(|panic| Err(stopped(panic)))
+}
+
+/// What an exchange needs first.
+#[derive(Clone, Copy)]
+pub(crate) enum Start {
+    /// Its input may already be here, as the rest of a small body usually is.
+    MayBeReady,
+    /// It has to wait for the peer.
+    Waits,
+}
+
+#[cfg(unix)]
+fn wait_for_exchange<T, Fut>(
+    py: Python<'_>,
+    runtime: &BlockingRuntimeDriver,
+    mut future: std::pin::Pin<Box<Fut>>,
+) -> thread::Result<PyResult<T>>
+where
+    T: Send + 'static,
+    Fut: Future<Output = T> + Send + 'static,
+{
+    let id = runtime.next_exchange_id();
+    record_submission(runtime, id, None);
+    let _active_submission = ActiveOriginSubmissionGuard::enter(id);
+    py.detach(|| {
+        catch_unwind(AssertUnwindSafe(|| {
+            runtime.run_on_caller(future.as_mut(), WAKE_INTERVAL, || {
+                Python::attach(|py| py.check_signals())
+            })
+        }))
+    })
+}
+
+#[cfg(not(unix))]
+fn wait_for_exchange<T, Fut>(
+    py: Python<'_>,
+    _runtime: &BlockingRuntimeDriver,
+    future: std::pin::Pin<Box<Fut>>,
+) -> thread::Result<PyResult<T>>
+where
+    T: Send + 'static,
+    Fut: Future<Output = T> + Send + 'static,
+{
+    Ok(run_with_actions_and_signal_checker(
+        py,
+        move |_actions| future,
+        |_py, action: NoAction| -> NoReply { match action {} },
+        |py| py.check_signals(),
+    ))
 }
 
 pub(crate) fn run_with_owned_actions<T, A, R, O, Fut, Build, Execute>(

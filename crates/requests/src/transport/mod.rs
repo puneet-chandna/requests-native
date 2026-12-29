@@ -1635,6 +1635,23 @@ impl Transport {
                         driver_result = &mut driver_wait => ExchangeEvent::Driver(driver_result),
                     }
                 };
+                let event = match event {
+                    // The connection can fail just after it handed over the
+                    // response, such as when unrequested bytes follow it.
+                    ExchangeEvent::Driver(Err(error)) if head_wait.permits_post_head() => {
+                        let answered = std::future::poll_fn(|context| {
+                            Poll::Ready(match sending.as_mut().poll(context) {
+                                Poll::Ready(Ok(response)) => Some(response),
+                                _ => None,
+                            })
+                        });
+                        match answered.await {
+                            Some(response) => ExchangeEvent::Response(Ok(response)),
+                            None => ExchangeEvent::Driver(Err(error)),
+                        }
+                    }
+                    event => event,
+                };
                 match event {
                     ExchangeEvent::ResponseHeadGate => {
                         head_wait.enter();

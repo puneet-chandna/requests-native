@@ -417,6 +417,38 @@ impl ResponseBody {
         }
     }
 
+    /// Account for what the source produced and hand it on.
+    fn deliver(&mut self, item: Option<Result<Bytes>>) -> Poll<Option<Result<Bytes>>> {
+        match item {
+            Some(Ok(bytes)) => {
+                self.received_body_bytes = self
+                    .received_body_bytes
+                    .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+                self.remainder_wait = self.expected_content_length.and_then(|declared| {
+                    ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
+                });
+                drop(self.read_deadline.take());
+                self.disposition.apply(ResponseEvent::Partial);
+                Poll::Ready(Some(Ok(bytes)))
+            }
+            Some(Err(error)) => {
+                let event = if error.kind() == crate::ErrorKind::ChunkedEncoding {
+                    ResponseEvent::ProtocolError
+                } else if error.kind() == crate::ErrorKind::ContentDecoding {
+                    ResponseEvent::DecodeError
+                } else {
+                    ResponseEvent::ReadError
+                };
+                self.finish_error(event, error)
+            }
+            None => {
+                self.remainder_wait = None;
+                self.finish_now(ResponseEvent::CleanEof);
+                Poll::Ready(None)
+            }
+        }
+    }
+
     fn poll_timeout(&mut self, context: &mut Context<'_>) -> Option<Error> {
         let read_at = self.read_deadline.as_ref().map(|deadline| deadline.at);
         let total_at = self.total_deadline.as_ref().map(|deadline| deadline.at);
@@ -501,32 +533,7 @@ impl Stream for ResponseBody {
 
         let (source_poll, wire_progress) = self.poll_source(context);
         match source_poll {
-            Poll::Ready(Some(Ok(bytes))) => {
-                self.received_body_bytes = self
-                    .received_body_bytes
-                    .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-                self.remainder_wait = self.expected_content_length.and_then(|declared| {
-                    ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
-                });
-                drop(self.read_deadline.take());
-                self.disposition.apply(ResponseEvent::Partial);
-                return Poll::Ready(Some(Ok(bytes)));
-            }
-            Poll::Ready(Some(Err(error))) => {
-                let event = if error.kind() == crate::ErrorKind::ChunkedEncoding {
-                    ResponseEvent::ProtocolError
-                } else if error.kind() == crate::ErrorKind::ContentDecoding {
-                    ResponseEvent::DecodeError
-                } else {
-                    ResponseEvent::ReadError
-                };
-                return self.finish_error(event, error);
-            }
-            Poll::Ready(None) => {
-                self.remainder_wait = None;
-                self.finish_now(ResponseEvent::CleanEof);
-                return Poll::Ready(None);
-            }
+            Poll::Ready(item) => return self.deliver(item),
             Poll::Pending => {
                 self.remainder_wait = self.expected_content_length.and_then(|declared| {
                     ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
@@ -557,7 +564,12 @@ impl Stream for ResponseBody {
         if let Some(driver) = self.driver.as_mut() {
             match driver.poll_result(context) {
                 Poll::Ready(Err(error)) => {
-                    return self.finish_error(ResponseEvent::ReadError, error);
+                    // The connection can fail just after it handed over data,
+                    // such as when bytes nobody asked for follow a response.
+                    return match self.poll_source(context).0 {
+                        Poll::Ready(item) => self.deliver(item),
+                        Poll::Pending => self.finish_error(ResponseEvent::ReadError, error),
+                    };
                 }
                 Poll::Ready(Ok(())) => {
                     context.waker().wake_by_ref();

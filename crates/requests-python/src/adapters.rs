@@ -28,11 +28,10 @@ use requests::{
     Proxy, Timeout, TlsConfig, Uri,
 };
 
-use crate::bridge::WorkerPayload;
 use crate::errors::{
     exception_matches, map_decoder_error, map_typed_raw_response_error, map_typed_response_error,
 };
-use crate::runtime::{run_ready_or_submit, run_with_actions_and_signal_checker};
+use crate::runtime::{Start, run_exchange};
 
 #[derive(PartialEq)]
 struct RetrySnapshot {
@@ -1438,14 +1437,6 @@ struct NativeSendInput {
     pool_block: bool,
     retry: RetrySnapshot,
 }
-
-enum AdapterSendAction {}
-
-impl WorkerPayload for AdapterSendAction {}
-
-enum AdapterSendReply {}
-
-impl WorkerPayload for AdapterSendReply {}
 
 #[derive(Clone, Copy)]
 struct ProxyManagerConfiguration {
@@ -4014,11 +4005,10 @@ fn sleep_before_retry(py: Python<'_>, state: &RetryState, retry_after: f64) -> P
 
 fn drain_response(py: Python<'_>, response: AdapterResponse) -> PyResult<()> {
     let body = response.into_raw_body();
-    let drained = run_with_actions_and_signal_checker(
+    let drained = run_exchange(
         py,
-        move |_actions| async move { body.read_async(None, true).await },
-        |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-        |py| py.check_signals(),
+        async move { body.read_async(None, true).await },
+        Start::MayBeReady,
     )?;
     let _ = drained;
     Ok(())
@@ -4620,14 +4610,13 @@ fn native_adapter_leaf(
             .map_or(BodySource::Empty, BodySource::from);
         let timeout = input.timeout;
         let pool = Arc::clone(&pool);
-        let attempt = run_with_actions_and_signal_checker(
+        let attempt = run_exchange(
             py,
-            move |_actions| async move {
+            async move {
                 pool.send_async(method, &url, headers, header_names, body, timeout)
                     .await
             },
-            |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-            |py| py.check_signals(),
+            Start::Waits,
         )?;
         let response = match attempt {
             Ok(response) => response,
@@ -5016,7 +5005,7 @@ impl NativeAdapterRaw {
         let body = body
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = run_ready_or_submit(py, async move {
+        let exchange = async move {
             if fill_requested {
                 body.read_async(amount, allow_encoded_completion).await
             } else {
@@ -5026,7 +5015,8 @@ impl NativeAdapterRaw {
                 )
                 .await
             }
-        });
+        };
+        let result = run_exchange(py, exchange, Start::MayBeReady);
         match result {
             Ok(Ok((body, bytes))) => {
                 self.body = Some(Mutex::new(body));
@@ -5488,7 +5478,11 @@ impl NativeAdapterRaw {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.closed = true;
             self.decoder_eof = true;
-            let result = run_ready_or_submit(py, async move { body.close_async().await })?;
+            let result = run_exchange(
+                py,
+                async move { body.close_async().await },
+                Start::MayBeReady,
+            )?;
             if let Err(error) = result {
                 return Err(map_typed_response_error(
                     py,

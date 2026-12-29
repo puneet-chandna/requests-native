@@ -7,7 +7,9 @@ use std::mem;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
+#[cfg(not(unix))]
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -81,14 +83,26 @@ impl BlockingRuntimeDriver {
     /// Poll an operation once on the calling thread, inside a reactor's context.
     ///
     /// An operation whose input has already arrived finishes here. A pending
-    /// one must be submitted afterwards: this poll registers no usable waker.
+    /// one must be submitted or run on the caller afterwards: this poll
+    /// registers no usable waker.
     #[doc(hidden)]
     pub fn poll_once<F>(&self, future: Pin<&mut F>) -> Poll<F::Output>
     where
         F: Future,
     {
         let _context = self.next_reactor().enter();
+        #[cfg(unix)]
+        return crate::transport::drive::poll(future);
+        #[cfg(not(unix))]
         future.poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    /// Name an exchange the caller runs, in the same sequence as submissions.
+    #[doc(hidden)]
+    #[cfg(unix)]
+    pub fn next_exchange_id(&self) -> u64 {
+        ensure_submission_process(self.process_id());
+        NEXT_SUBMISSION_ID.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Run an exchange to completion on the calling thread.
@@ -101,7 +115,7 @@ impl BlockingRuntimeDriver {
     #[cfg(unix)]
     pub fn run_on_caller<F, E>(
         &self,
-        future: F,
+        future: Pin<&mut F>,
         tick: Duration,
         check: impl FnMut() -> Result<(), E>,
     ) -> Result<F::Output, E>
@@ -1141,7 +1155,7 @@ where
     }
     ensure_submission_process(driver.process_id());
     let check = || Ok::<(), std::convert::Infallible>(());
-    match driver.run_on_caller(future, INLINE_TICK, check) {
+    match driver.run_on_caller(std::pin::pin!(future), INLINE_TICK, check) {
         Ok(output) => Ok(output),
         Err(never) => match never {},
     }

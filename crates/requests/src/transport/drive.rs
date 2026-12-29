@@ -28,6 +28,10 @@ use super::ConnectedSocket;
 /// The shortest socket timeout worth asking for; zero means "no timeout".
 const MINIMUM_WAIT: Duration = Duration::from_millis(1);
 
+/// The longest a blocked write keeps the socket from being read. A peer may
+/// answer without taking the rest of the request.
+const MAXIMUM_WRITE_WAIT: Duration = Duration::from_millis(10);
+
 #[derive(Clone, Copy)]
 struct Turn {
     /// Identifies one poll of one exchange.
@@ -40,6 +44,8 @@ struct Turn {
     /// Whether a read must reach the socket even if it was just drained.
     thorough: bool,
     foreign_wake: bool,
+    /// Whether this is a lone poll, in which nothing may block.
+    polling: bool,
     tick: Duration,
     deadline: Option<Instant>,
 }
@@ -130,17 +136,16 @@ pub(crate) fn poll_deadline(deadline: Instant) -> Option<Poll<()>> {
 
 /// Drive `future` to completion on this thread.
 ///
-/// `check` runs before the first poll and after every wait, outside the
-/// exchange, and ends it early by returning an error.
+/// `check` runs after every wait that brought nothing, outside the exchange, and
+/// ends it early by returning an error.
 pub(crate) fn run<F, E>(
-    future: F,
+    mut future: Pin<&mut F>,
     tick: Duration,
     mut check: impl FnMut() -> Result<(), E>,
 ) -> Result<F::Output, E>
 where
     F: Future,
 {
-    let mut future = std::pin::pin!(future);
     // A check may run a signal handler that starts an exchange of its own.
     let signal = WAKER
         .with(|cached| cached.try_borrow_mut().ok()?.take())
@@ -155,7 +160,6 @@ where
     let mut may_block = false;
     let mut foreign_wake = false;
     let mut checked = Instant::now();
-    check()?;
     let output = loop {
         signal.woken.store(false, Ordering::Release);
         let number = NEXT_TURN.get();
@@ -168,6 +172,7 @@ where
                 waited: false,
                 thorough: false,
                 foreign_wake: false,
+                polling: false,
                 tick: if foreign_wake { MINIMUM_WAIT } else { tick },
                 deadline: None,
             }));
@@ -198,6 +203,24 @@ where
         }
     });
     Ok(output)
+}
+
+/// Poll `future` once without waiting for anything.
+pub(crate) fn poll<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
+    let number = NEXT_TURN.get();
+    NEXT_TURN.set(number + 1);
+    let _guard = TurnGuard::enter(Some(Turn {
+        number,
+        may_block: false,
+        reached_socket: false,
+        waited: false,
+        thorough: false,
+        foreign_wake: false,
+        polling: true,
+        tick: MINIMUM_WAIT,
+        deadline: None,
+    }));
+    future.poll(&mut Context::from_waker(Waker::noop()))
 }
 
 fn limit(tick: Duration, deadline: Option<Instant>) -> Duration {
@@ -307,6 +330,8 @@ impl CallerSocket {
                 if read < capacity {
                     self.drained = turn.number;
                 }
+                // Whoever wanted these bytes acts on them before anything waits.
+                update(|turn| turn.may_block = false);
                 Poll::Ready(Ok(()))
             }
             Err(error) if is_unfinished(&error) => {
@@ -323,7 +348,7 @@ impl CallerSocket {
         update(|turn| turn.reached_socket = true);
         let block = turn.may_block && self.write_blocked;
         if block {
-            let timeout = Some(limit(turn.tick, turn.deadline));
+            let timeout = Some(limit(turn.tick.min(MAXIMUM_WRITE_WAIT), turn.deadline));
             if self.write_timeout != timeout {
                 self.socket.stream.set_write_timeout(timeout)?;
                 self.write_timeout = timeout;
@@ -343,7 +368,7 @@ impl CallerSocket {
                 if !self.write_blocked {
                     // The request is out; the next read waits for its answer.
                     self.drained = 0;
-                    update(|turn| turn.may_block = true);
+                    update(|turn| turn.may_block = !turn.polling);
                 }
                 Poll::Ready(Ok(written))
             }

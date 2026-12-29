@@ -320,6 +320,23 @@ fn a_body_delimited_by_close_and_a_truncated_one_differ() {
 }
 
 #[test]
+fn a_response_followed_by_stray_bytes_is_still_delivered() {
+    let server = serve(|_, stream| {
+        read_request(stream)?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nbodystray")?;
+        // Hold the connection open: only the stray bytes may retire it.
+        let _ = stream.read(&mut [0_u8; 1]);
+        Ok(())
+    });
+    let client = Client::new().unwrap();
+    for _ in 0..3 {
+        let body = client.get(&server.url).send().unwrap().bytes().unwrap();
+        assert_eq!(&body[..], b"body");
+    }
+    assert_eq!(server.connections(), 3);
+}
+
+#[test]
 fn large_bodies_survive_a_peer_that_stops_reading_to_write() {
     const SIZE: usize = 24 * 1024 * 1024;
     // Echoing while reading fills both directions, so the client must keep
