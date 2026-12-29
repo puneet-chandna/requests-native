@@ -1,3 +1,4 @@
+#[cfg(not(unix))]
 use std::cell::RefCell;
 use std::fmt;
 use std::future::{Future, poll_fn};
@@ -6,6 +7,9 @@ use std::mem;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::task::Poll;
+#[cfg(not(unix))]
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -74,6 +78,54 @@ impl BlockingRuntimeDriver {
         F::Output: Send + 'static,
     {
         self.submit_with_notify(future, || {})
+    }
+
+    /// Poll an operation once on the calling thread, inside a reactor's context.
+    ///
+    /// An operation whose input has already arrived finishes here. A pending
+    /// one must be submitted or run on the caller afterwards: this poll
+    /// registers no usable waker.
+    #[doc(hidden)]
+    pub fn poll_once<F>(&self, future: Pin<&mut F>) -> Poll<F::Output>
+    where
+        F: Future,
+    {
+        let _context = self.next_reactor().enter();
+        #[cfg(unix)]
+        return crate::transport::drive::poll(future);
+        #[cfg(not(unix))]
+        future.poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    /// Name an exchange the caller runs, in the same sequence as submissions.
+    #[doc(hidden)]
+    #[cfg(unix)]
+    pub fn next_exchange_id(&self) -> u64 {
+        ensure_submission_process(self.process_id());
+        NEXT_SUBMISSION_ID.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Run an exchange to completion on the calling thread.
+    ///
+    /// The thread's own sockets wait by blocking it, and a reactor provides the
+    /// context for anything else, such as resolving a name. `check` runs
+    /// whenever a wait ends without progress, at least every `tick`, and ends
+    /// the exchange by returning an error.
+    #[doc(hidden)]
+    #[cfg(unix)]
+    pub fn run_on_caller<F, E>(
+        &self,
+        future: Pin<&mut F>,
+        tick: Duration,
+        check: impl FnMut() -> Result<(), E>,
+    ) -> Result<F::Output, E>
+    where
+        F: Future,
+    {
+        let _context = self.next_reactor().enter();
+        OUTSTANDING_SUBMISSIONS.fetch_add(1, Ordering::AcqRel);
+        let _outstanding = OutstandingSubmission;
+        crate::transport::drive::run(future, tick, check)
     }
 
     /// Submit a future and run `notify` once its output has been sent to the
@@ -592,7 +644,13 @@ impl Client {
 
     pub fn execute(&self, request: Request) -> RequestResult<Response> {
         let client = self.inner.clone();
-        let inner = submit_and_wait(&self.driver, async move { client.execute(request).await })?;
+        let streams_body = matches!(request.body(), BodySource::Stream(_));
+        let exchange = async move { client.execute(request).await };
+        let inner = if streams_body {
+            submit_exchange(&self.driver, exchange)?
+        } else {
+            submit_and_wait(&self.driver, exchange)?
+        };
         Ok(Response {
             inner,
             driver: self.driver.clone(),
@@ -683,7 +741,13 @@ impl RequestBuilder {
 
     pub fn send(self) -> RequestResult<Response> {
         let Self { inner, driver } = self;
-        let response = submit_and_wait(&driver, async move { inner.send().await })?;
+        let streams_body = inner.streams_body();
+        let exchange = async move { inner.send().await };
+        let response = if streams_body {
+            submit_exchange(&driver, exchange)?
+        } else {
+            submit_and_wait(&driver, exchange)?
+        };
         Ok(Response {
             inner: response,
             driver,
@@ -860,120 +924,116 @@ impl ResponseBody {
         }
     }
 
-    /// Read from the async response body without creating another runtime
-    /// submission. Ownership makes cancellation drop the body and its lease.
+    /// Take exactly `amount` bytes if they were already received.
+    ///
+    /// This equals [`Self::read_async`] for the same amount, without a future.
     #[doc(hidden)]
-    pub async fn read_async(
-        self,
-        amount: Option<usize>,
+    pub fn take_received(
+        &mut self,
+        amount: usize,
         allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        self.read_async_inner(amount, allow_encoded_completion, true)
-            .await
-    }
-
-    /// Read at most one transport frame. Decoders use this so reaching their
-    /// requested decoded output does not consume a later EOF implicitly.
-    #[doc(hidden)]
-    pub async fn read_frame_async(
-        self,
-        maximum: usize,
-        allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        self.read_async_inner(Some(maximum), allow_encoded_completion, false)
-            .await
-    }
-
-    async fn read_async_inner(
-        mut self,
-        amount: Option<usize>,
-        allow_encoded_completion: bool,
-        fill_requested: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        if amount == Some(0) {
-            return Ok((self, Vec::new()));
+    ) -> Option<Bytes> {
+        let remainder = self.remainder.as_mut()?;
+        if amount == 0 || remainder.len() < amount {
+            return None;
         }
-        let mut output = Vec::new();
-        if let Some(remainder) = self.remainder.take() {
-            match amount {
-                Some(amount) => {
-                    let read = amount.min(remainder.len());
-                    output.extend_from_slice(&remainder[..read]);
-                    if read < remainder.len() {
-                        self.remainder = Some(remainder.slice(read..));
-                    }
-                    if output.len() == amount {
-                        self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
-                        return Ok((self, output));
-                    }
-                }
-                None => output.extend_from_slice(&remainder),
-            }
-            self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
+        let bytes = remainder.split_to(amount);
+        if remainder.is_empty() {
+            self.remainder = None;
+        }
+        self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
+        Some(bytes)
+    }
+
+    /// How many bytes are left according to the declared length.
+    #[doc(hidden)]
+    pub fn declared_remaining(&self) -> Option<u64> {
+        let buffered = self.remainder.as_ref().map_or(0, Bytes::len);
+        let expected = match &self.inner {
+            Some(body) if !self.terminal => body.declared_remaining()?,
+            _ => 0,
+        };
+        expected.checked_add(u64::try_from(buffered).ok()?)
+    }
+
+    /// Wait until received bytes are at hand, or return `false` at the end.
+    async fn receive(&mut self) -> io::Result<bool> {
+        if self.remainder.is_some() {
+            return Ok(true);
         }
         if let Some(error) = self.pending_error.take() {
             return Err(error);
         }
-        if self.terminal {
-            return Ok((self, output));
-        }
-        let Some(mut body) = self.inner.take() else {
-            self.terminal = true;
-            return Ok((self, output));
-        };
-
-        loop {
-            let frame = loop {
-                match poll_fn(|context| Pin::new(&mut body).poll_next(context)).await {
+        let frame = match self.inner.as_mut() {
+            Some(body) if !self.terminal => loop {
+                match poll_fn(|context| Pin::new(&mut *body).poll_next(context)).await {
                     Some(Ok(frame)) if frame.is_empty() => {}
                     frame => break frame,
                 }
-            };
-            match frame {
-                Some(Ok(frame)) => match amount {
-                    Some(amount) => {
-                        let wanted = amount.saturating_sub(output.len());
-                        let read = wanted.min(frame.len());
-                        output.extend_from_slice(&frame[..read]);
-                        if read < frame.len() {
-                            self.remainder = Some(frame.slice(read..));
-                        }
-                        if self.remainder.is_none() {
-                            body.finish_declared_length(allow_encoded_completion);
-                        }
-                        if body.is_terminal() {
-                            self.terminal = true;
-                            return Ok((self, output));
-                        }
-                        if output.len() == amount || !fill_requested {
-                            self.inner = Some(body);
-                            return Ok((self, output));
-                        }
-                    }
-                    None => {
-                        output.extend_from_slice(&frame);
-                        body.finish_declared_length(allow_encoded_completion);
-                        if body.is_terminal() {
-                            self.terminal = true;
-                            return Ok((self, output));
-                        }
-                    }
-                },
-                Some(Err(error)) => {
-                    self.terminal = true;
-                    let error = io::Error::other(error);
-                    if output.is_empty() {
-                        return Err(error);
-                    }
-                    self.pending_error = Some(error);
-                    return Ok((self, output));
+            },
+            _ => None,
+        };
+        if let Some(Ok(frame)) = frame {
+            self.remainder = Some(frame);
+            return Ok(true);
+        }
+        self.terminal = true;
+        self.inner = None;
+        match frame {
+            Some(Err(error)) => Err(io::Error::other(error)),
+            _ => Ok(false),
+        }
+    }
+
+    fn take_up_to(&mut self, maximum: usize, allow_encoded_completion: bool) -> Bytes {
+        let available = self.remainder.as_ref().map_or(0, Bytes::len);
+        self.take_received(available.min(maximum), allow_encoded_completion)
+            .unwrap_or_default()
+    }
+
+    /// Read at most one transport frame, or nothing at the end of the body.
+    ///
+    /// Decoders use this so reaching their requested decoded output does not
+    /// consume a later EOF implicitly. Ownership makes cancellation drop the
+    /// body and its lease.
+    #[doc(hidden)]
+    pub async fn read_frame_async(
+        mut self,
+        maximum: usize,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Bytes)> {
+        self.receive().await?;
+        let bytes = self.take_up_to(maximum, allow_encoded_completion);
+        Ok((self, bytes))
+    }
+
+    /// Read `amount` bytes, or everything, in the frames they arrived in.
+    #[doc(hidden)]
+    pub async fn read_async(
+        mut self,
+        amount: Option<usize>,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Vec<Bytes>)> {
+        let mut frames = Vec::new();
+        let mut missing = amount.unwrap_or(usize::MAX);
+        while missing != 0 {
+            match self.receive().await {
+                Ok(true) => {
+                    let frame = self.take_up_to(missing, allow_encoded_completion);
+                    missing -= frame.len();
+                    frames.push(frame);
                 }
-                None => {
-                    self.terminal = true;
-                    return Ok((self, output));
+                Ok(false) => break,
+                // A read of the whole body has no later read to report it.
+                Err(error) if frames.is_empty() || amount.is_none() => return Err(error),
+                Err(error) => {
+                    // The next read reports it, after these bytes.
+                    self.pending_error = Some(error);
+                    break;
                 }
             }
         }
+        Ok((self, frames))
     }
 
     /// Mark an encoded wire body clean only after its decoder has proved that
@@ -1023,6 +1083,20 @@ pub fn delete(url: impl AsRef<str>) -> RequestResult<Response> {
     Client::new()?.delete(url).send()
 }
 
+/// Run an exchange on a reactor, which can wait for its socket and for the
+/// producer of a streamed body at the same time.
+fn submit_exchange<T, F>(driver: &BlockingRuntimeDriver, future: F) -> RequestResult<T>
+where
+    T: Send + 'static,
+    F: Future<Output = RequestResult<T>> + Send + 'static,
+{
+    driver
+        .submit(future)
+        .map_err(Error::blocking)?
+        .wait()
+        .map_err(Error::blocking)?
+}
+
 fn submit_and_wait<T, F>(driver: &BlockingRuntimeDriver, future: F) -> RequestResult<T>
 where
     T: Send + 'static,
@@ -1043,7 +1117,7 @@ where
     // A driver inherited through a fork has no live reactor to establish or run
     // connections, so its submission reports the stale process instead.
     let inline = if driver.process_id() == current_process_id {
-        InlineDriver::run(future)
+        run_inline(driver, future)
     } else {
         Err(future)
     };
@@ -1060,6 +1134,37 @@ where
     }
 }
 
+/// How often a blocked caller looks for a wake that did not come from its
+/// socket. Waits on the socket itself end as soon as it is ready.
+#[cfg(unix)]
+const INLINE_TICK: Duration = Duration::from_millis(100);
+
+/// Run `future` on this thread, handing it back when that is not possible.
+#[cfg(unix)]
+fn run_inline<T, F>(driver: &BlockingRuntimeDriver, future: F) -> Result<RequestResult<T>, F>
+where
+    F: Future<Output = RequestResult<T>>,
+{
+    if Handle::try_current().is_ok() {
+        // Blocking from inside a runtime must not drive another one.
+        return Err(future);
+    }
+    ensure_submission_process(driver.process_id());
+    let check = || Ok::<(), std::convert::Infallible>(());
+    match driver.run_on_caller(std::pin::pin!(future), INLINE_TICK, check) {
+        Ok(output) => Ok(output),
+        Err(never) => match never {},
+    }
+}
+
+#[cfg(not(unix))]
+fn run_inline<T, F>(_driver: &BlockingRuntimeDriver, future: F) -> Result<RequestResult<T>, F>
+where
+    F: Future<Output = RequestResult<T>>,
+{
+    InlineDriver::run(future)
+}
+
 /// Caller-thread runtime for blocking calls.
 ///
 /// A current-thread runtime owns no worker threads: its driver is pumped by the
@@ -1067,18 +1172,22 @@ where
 /// completion stay on the caller. Connection tasks are still owned by the
 /// driver's reactors, which is what keeps pooled connections usable from any
 /// thread.
+#[cfg(not(unix))]
 struct InlineDriver;
 
+#[cfg(not(unix))]
 #[derive(Default)]
 struct InlineDriverState {
     process_id: u32,
     runtime: Option<Runtime>,
 }
 
+#[cfg(not(unix))]
 thread_local! {
     static INLINE_DRIVER: RefCell<InlineDriverState> = RefCell::default();
 }
 
+#[cfg(not(unix))]
 impl InlineDriver {
     /// Run `future` on this thread, handing it back when the inline driver
     /// cannot be used.
@@ -1141,12 +1250,38 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use bytes::Bytes;
     use tokio::io::AsyncWriteExt;
 
     use super::{
         BlockingDriverError, BlockingRuntimeDriver, BlockingSubmission, BlockingTaskError,
-        DriverRegistry, submit_and_wait_for_process,
+        DriverRegistry, ResponseBody, submit_and_wait_for_process,
     };
+
+    #[test]
+    fn received_bytes_are_taken_only_when_they_cover_the_read() {
+        let mut body = ResponseBody {
+            inner: None,
+            driver: BlockingRuntimeDriver::process_local().unwrap(),
+            remainder: Some(Bytes::from_static(b"received")),
+            pending_error: Some(io::ErrorKind::ConnectionReset.into()),
+            terminal: false,
+        };
+        assert_eq!(body.take_received(0, false), None);
+        assert_eq!(body.take_received(9, false), None);
+        assert_eq!(
+            body.take_received(5, false),
+            Some(Bytes::from_static(b"recei"))
+        );
+        assert_eq!(body.take_received(4, false), None);
+        assert_eq!(
+            body.take_received(3, false),
+            Some(Bytes::from_static(b"ved"))
+        );
+        // Nothing is left, so the next read has to report the pending error.
+        assert_eq!(body.take_received(1, false), None);
+        assert!(body.pending_error.is_some());
+    }
 
     #[derive(Debug, Eq, PartialEq)]
     struct FutureOutput {

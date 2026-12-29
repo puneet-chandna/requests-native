@@ -1,5 +1,29 @@
 # Requests Native release status and readiness history
 
+## Unreleased Python and blocking performance
+
+Measured on one Linux laptop on 2026-12-29 with `requests` 2.34.2 as the
+original. Both Python clients stayed alive and took turns in bursts of 80
+requests against one Python loopback server, for 30 rounds per case. The value
+is the median of the original's time divided by this client's time, so 1.10
+means 10% faster. The order alternated between rounds.
+
+| Case | Small body (128 B) | Large body (256 KiB) |
+| --- | --- | --- |
+| Reused connection, buffered | 1.25–1.46 | 1.28–1.56 |
+| Reused connection, streamed | 1.28–1.58 | 1.09–1.29 |
+| One-off, buffered | 0.94–1.02 | 1.05–1.12 |
+| One-off, streamed | 0.93–1.03 | 0.92–0.97 |
+
+Each range covers three runs with one and four callers. The Rust blocking
+client took 20–21 µs for a pooled 128-byte request against a minimal server,
+compared with 42 µs for 1.1.0, both pinned to one core. Async requests were not
+made faster.
+
+This is one machine, not a release qualification. Loopback has no
+network delay. With real network delay the difference between the clients is a
+smaller share of each request.
+
 ## 1.1.0 Rust core candidate
 
 Version 1.1.0 changes the runtime, so it was measured again: five complete

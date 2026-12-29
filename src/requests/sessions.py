@@ -73,11 +73,37 @@ if TYPE_CHECKING:
     from . import _types as _t
     from .adapters import BaseAdapter
 
+_TO_KEY_VAL_LIST = to_key_val_list
+
 # Preferred clock, based on which one is more accurate on a given system.
 if sys.platform == "win32":
     preferred_clock = time.perf_counter
 else:
     preferred_clock = time.time
+
+
+def _merge_empty_setting(
+    request_setting: Any, session_setting: Any, dict_class: Any
+) -> Any:
+    """Merge for a request without a setting of its own, as most are.
+
+    Return ``None`` for anything but the usual built-in types, which
+    ``merge_setting`` then handles in full.
+    """
+    if (
+        type(request_setting) is not dict
+        or request_setting
+        or to_key_val_list is not _TO_KEY_VAL_LIST
+    ):
+        return None
+    if dict_class is OrderedDict:
+        if type(session_setting) is dict and not session_setting:
+            return OrderedDict()  # pyright: ignore[reportUnknownVariableType]
+    elif dict_class is CaseInsensitiveDict:
+        if type(session_setting) is CaseInsensitiveDict:
+            merged: Any = session_setting._merge_base()  # pyright: ignore
+            return merged
+    return None
 
 
 def merge_setting(
@@ -93,6 +119,10 @@ def merge_setting(
 
     if request_setting is None:
         return session_setting
+
+    merged: Any = _merge_empty_setting(request_setting, session_setting, dict_class)
+    if merged is not None:
+        return merged
 
     # Bypass if not a dictionary (e.g. verify)
     if not (

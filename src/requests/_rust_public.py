@@ -13,8 +13,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
-_TRIAL_STATE = threading.local()
+
+class _TrialState(threading.local):
+    """Dispatch state, with the values of a thread that never changed them."""
+
+    depth = 0
+    suspended = 0
+    native_dispatch_groups: tuple[str, ...] = ()
+
+
+_TRIAL_STATE = _TrialState()
 _REGISTRY_LOCK = threading.RLock()
+_ADMISSION_LOCK = threading.RLock()
 _REGISTRY_PID = os.getpid()
 _GENERATIONS = itertools.count(1)
 _ACTIVITY_EPOCHS = itertools.count(1)
@@ -33,7 +43,7 @@ class _OwnerTransitionToken:
     quiescent: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(eq=False)
 class _OwnerRegistrationReservation:
     token: object
     epoch: int
@@ -49,49 +59,63 @@ _OWNER_ACTIVITY_EPOCHS: dict[int, int] = {}
 
 
 def _trial_enabled() -> bool:
-    return bool(getattr(_TRIAL_STATE, "depth", 0))
+    return bool(_TRIAL_STATE.depth)
 
 
-@contextmanager
-def suspend_dispatch():
-    previous = getattr(_TRIAL_STATE, "suspended", 0)
-    _TRIAL_STATE.suspended = previous + 1
-    try:
-        yield
-    finally:
-        _TRIAL_STATE.suspended = previous
+class suspend_dispatch:
+    """Keep facade calls made by a constructor on their Python path."""
+
+    __slots__ = ("_previous",)
+
+    def __enter__(self) -> None:
+        self._previous = _TRIAL_STATE.suspended
+        _TRIAL_STATE.suspended = self._previous + 1
+
+    def __exit__(self, *_exception: object) -> None:
+        _TRIAL_STATE.suspended = self._previous
 
 
-@contextmanager
-def owner_access(owner: Any):
-    """Track an owner operation and deny native work during transitions."""
+class owner_access:
+    """Track an owner operation and deny native work during transitions.
 
-    _ensure_process()
-    process_id = os.getpid()
-    key = id(owner)
-    thread_id = threading.get_ident()
-    with _REGISTRY_LOCK:
-        registration = _OWNER_REGISTRATIONS.get(key)
-        if registration is not None:
-            _OWNER_ACTIVITY_EPOCHS[key] = next(_ACTIVITY_EPOCHS)
-        allowed = not _OWNER_TRANSITIONS.get(key) and registration is None
-        accesses = _OWNER_ACCESSES.setdefault(key, {})
-        accesses[thread_id] = accesses.get(thread_id, 0) + 1
-    try:
-        yield allowed
-    finally:
-        if os.getpid() != process_id:
+    Every request enters this several times. A class avoids the generator and
+    helper object that ``contextmanager`` would create each time.
+    """
+
+    __slots__ = ("_key", "_process_id", "_thread_id")
+
+    def __init__(self, owner: Any) -> None:
+        self._key = id(owner)
+
+    def __enter__(self) -> bool:
+        _ensure_process()
+        self._process_id = os.getpid()
+        key = self._key
+        thread_id = self._thread_id = threading.get_ident()
+        with _REGISTRY_LOCK:
+            registration = _OWNER_REGISTRATIONS.get(key)
+            if registration is not None:
+                _OWNER_ACTIVITY_EPOCHS[key] = next(_ACTIVITY_EPOCHS)
+            allowed = not _OWNER_TRANSITIONS.get(key) and registration is None
+            accesses = _OWNER_ACCESSES.setdefault(key, {})
+            accesses[thread_id] = accesses.get(thread_id, 0) + 1
+        return allowed
+
+    def __exit__(self, *_exception: object) -> None:
+        if os.getpid() != self._process_id:
             _ensure_process()
-        else:
-            with _REGISTRY_LOCK:
-                accesses = _OWNER_ACCESSES[key]
-                remaining = accesses[thread_id] - 1
-                if remaining:
-                    accesses[thread_id] = remaining
-                else:
-                    del accesses[thread_id]
-                if not accesses:
-                    del _OWNER_ACCESSES[key]
+            return
+        key = self._key
+        thread_id = self._thread_id
+        with _REGISTRY_LOCK:
+            accesses = _OWNER_ACCESSES[key]
+            remaining = accesses[thread_id] - 1
+            if remaining:
+                accesses[thread_id] = remaining
+            else:
+                del accesses[thread_id]
+            if not accesses:
+                del _OWNER_ACCESSES[key]
 
 
 @contextmanager
@@ -131,12 +155,13 @@ def owner_transition(owner: Any):
 def _ensure_process() -> None:
     global _ACTIVITY_EPOCHS, _GENERATIONS, _OWNER_ACCESSES, _OWNER_ACTIVITY_EPOCHS
     global _OWNER_REGISTRATIONS, _OWNER_TRANSITIONS
-    global _REGISTRY, _REGISTRY_LOCK, _REGISTRY_PID
+    global _ADMISSION_LOCK, _REGISTRY, _REGISTRY_LOCK, _REGISTRY_PID
     current_pid = os.getpid()
     if current_pid == _REGISTRY_PID:
         return
     _REGISTRY_PID = current_pid
     _REGISTRY_LOCK = threading.RLock()
+    _ADMISSION_LOCK = threading.RLock()
     _REGISTRY = {}
     _OWNER_TRANSITIONS = {}
     _OWNER_ACCESSES = {}
@@ -188,7 +213,7 @@ def _transient_caller_module():
 def rust_public_trial():
     """Privately opt exact Requests facades into the Task 17 native path."""
 
-    previous_depth = getattr(_TRIAL_STATE, "depth", 0)
+    previous_depth = _TRIAL_STATE.depth
     _TRIAL_STATE.depth = previous_depth + 1
     _ensure_process()
     try:
@@ -265,26 +290,11 @@ def _new_reference(
             return
         _requests_rust._adapter_drop_reference_trial(key, reference)
 
-    before = {id(reference) for reference in weakref.getweakrefs(owner)}
     from . import _requests_rust
 
     try:
-        admitted = _requests_rust._adapter_register_trial(owner, callback)
-    except AttributeError:
-        return None
-    if not admitted:
-        return None
-    created = next(
-        (
-            reference
-            for reference in weakref.getweakrefs(owner)
-            if id(reference) not in before
-        ),
-        None,
-    )
-    if created is not None:
-        return created
-    try:
+        if not _requests_rust._adapter_register_trial(owner, callback):
+            return None
         existing = _requests_rust._adapter_reference_trial(owner)
     except AttributeError:
         return None
@@ -392,6 +402,10 @@ def register_adapter(owner: Any) -> weakref.ReferenceType[Any] | None:
     if type(owner) is not _HTTP_ADAPTER_FACADE_TYPE:
         return None
     key = id(owner)
+    with _REGISTRY_LOCK:
+        current = _REGISTRY.get(key)
+    if current is not None and current.reference() is owner:
+        return current.reference
     generation = _next_generation()
     result = _register_adapter_reference(owner, key, generation, None)
     return result if isinstance(result, weakref.ReferenceType) else None
@@ -399,7 +413,7 @@ def register_adapter(owner: Any) -> weakref.ReferenceType[Any] | None:
 
 def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
     _ensure_process()
-    if getattr(_TRIAL_STATE, "suspended", False):
+    if _TRIAL_STATE.suspended:
         return None
     if not _is_exact_owner(owner):
         return None
@@ -425,6 +439,22 @@ def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
     return entry
 
 
+def admit_sender(owner: Any) -> None:
+    """Admit the owner of a send, one owner at a time.
+
+    Threads may share a new session and send at once. A registration gives up
+    when it notices any of them, and the Python fallback that follows opens a
+    visible pool, which would keep the adapter off the native transport forever.
+    Callers that track their access must therefore start doing so afterwards.
+    """
+
+    _ensure_process()
+    entry = _REGISTRY.get(id(owner))
+    if entry is None or entry.reference() is not owner:
+        with _ADMISSION_LOCK:
+            _admit(owner)
+
+
 def close_owner(owner: Any) -> None:
     _ensure_process()
     key = id(owner)
@@ -434,6 +464,12 @@ def close_owner(owner: Any) -> None:
             del _REGISTRY[key]
 
 
+# Both seams only implement "send". An owner's first send admits it, and for an
+# adapter only if its pool manager is still as the constructor left it. Every
+# other operation runs in Python, so outside a trial it skips the bookkeeping.
+_NATIVE_OPERATION = "send"
+
+
 def dispatch(
     group: str,
     subject: Any,
@@ -441,21 +477,19 @@ def dispatch(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
 ) -> Any:
-    if (
-        (not _trial_enabled() and group not in {"session", "adapter"})
-        or getattr(_TRIAL_STATE, "suspended", False)
-        or group in getattr(_TRIAL_STATE, "native_dispatch_groups", ())
-    ):
+    if operation != _NATIVE_OPERATION and not _TRIAL_STATE.depth:
         return NotImplemented
-    if group in {"session", "adapter"}:
-        _admit(subject)
+    if _TRIAL_STATE.suspended or group in _TRIAL_STATE.native_dispatch_groups:
+        return NotImplemented
+    if group == "session" or group == "adapter":
+        admit_sender(subject)
     with owner_access(subject) as allowed:
         if not allowed:
             return NotImplemented
         from . import _requests_rust
 
         seam = getattr(_requests_rust, f"_{group}_facade_trial")
-        previous_groups = getattr(_TRIAL_STATE, "native_dispatch_groups", ())
+        previous_groups = _TRIAL_STATE.native_dispatch_groups
         _TRIAL_STATE.native_dispatch_groups = (*previous_groups, group)
         try:
             return seam(subject, operation, args, kwargs)

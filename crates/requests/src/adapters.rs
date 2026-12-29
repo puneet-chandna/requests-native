@@ -1,6 +1,7 @@
 use std::io::{self, Read};
 use std::sync::Arc;
 
+use bytes::Bytes;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::blocking;
@@ -137,11 +138,23 @@ impl Read for AdapterResponseBody {
 }
 
 impl AdapterResponseBody {
+    pub fn take_received(
+        &mut self,
+        amount: usize,
+        allow_encoded_completion: bool,
+    ) -> Option<Bytes> {
+        let bytes = self.inner.take_received(amount, allow_encoded_completion)?;
+        if self.inner.is_terminal() {
+            self.permit = None;
+        }
+        Some(bytes)
+    }
+
     pub async fn read_async(
         self,
         amount: Option<usize>,
         allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
+    ) -> io::Result<(Self, Vec<Bytes>)> {
         let Self { inner, mut permit } = self;
         let (inner, bytes) = inner.read_async(amount, allow_encoded_completion).await?;
         if inner.is_terminal() {
@@ -150,11 +163,15 @@ impl AdapterResponseBody {
         Ok((Self { inner, permit }, bytes))
     }
 
+    pub fn declared_remaining(&self) -> Option<u64> {
+        self.inner.declared_remaining()
+    }
+
     pub async fn read_frame_async(
         self,
         maximum: usize,
         allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
+    ) -> io::Result<(Self, Bytes)> {
         let Self { inner, mut permit } = self;
         let (inner, bytes) = inner
             .read_frame_async(maximum, allow_encoded_completion)

@@ -1027,7 +1027,7 @@ def test_task17_red_outer_pump_runtime_and_static_call_graph_share_adapter_leaf(
     )
     assert "run_with_actions" not in _rust_function(sessions_rust, "run_session_facade")
     adapter_leaf = _rust_function(adapters_rust, "native_adapter_leaf")
-    assert adapter_leaf.count("run_with_actions_and_signal_checker(") == 1
+    assert adapter_leaf.count("run_exchange(") == 1
     assert "send_async(" in adapter_leaf
     assert "pool.send(" not in adapter_leaf
     assert "send_from_session" in reachable

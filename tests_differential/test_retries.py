@@ -275,3 +275,39 @@ def test_retry_function_behavior_mutations_fall_back_then_restore():
     finally:
         function.__defaults__ = original_defaults
     assert snapshot(retry)["eligible"] is True
+
+
+def test_a_remembered_policy_is_read_again_after_any_change():
+    first = Retry(0, read=False)
+    assert snapshot(first)["status_forcelist"] == []
+
+    # A new object with the same values gives the same policy.
+    assert snapshot(Retry(0, read=False)) == snapshot(first)
+
+    # The set is changed in place, so its identity does not reveal the change.
+    first.status_forcelist.add(503)
+    assert snapshot(first)["status_forcelist"] == [503]
+    assert snapshot(Retry(0, read=False))["status_forcelist"] == []
+    first.status_forcelist.clear()
+    assert snapshot(first)["status_forcelist"] == []
+
+    first.total = 7
+    assert snapshot(first)["total"] == 7
+    first.total = True
+    assert snapshot(first)["total"] is True
+    first.total = 1
+    assert type(snapshot(first)["total"]) is int
+    first.total = object()
+    assert not snapshot(first)["eligible"]
+
+    methods = ["GET"]
+    listed = Retry(0, read=False)
+    listed.allowed_methods = methods
+    if not urllib3.__version__.startswith("1.26."):
+        assert snapshot(listed)["allowed_methods"] == ["GET"]
+        methods.append("POST")
+        assert snapshot(listed)["allowed_methods"] == ["GET", "POST"]
+
+    del listed.raise_on_status
+    with pytest.raises(AttributeError):
+        snapshot(listed)

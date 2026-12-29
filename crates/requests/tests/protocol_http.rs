@@ -4051,6 +4051,50 @@ fn blocking_full_body_read_reuses_one_connection() {
 
 #[cfg(feature = "blocking")]
 #[test]
+fn blocking_frames_are_handed_over_until_the_declared_length() {
+    let mut server = PoolServer::spawn(PoolScript::KeepAlive, 2, 0);
+    let first_url = server.url("/blocking-pool/frames");
+    let second_url = server.url("/blocking-pool/after-frames");
+    let result = bounded_blocking(
+        move || {
+            let client = blocking::Client::new()?;
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("build a runtime for the body");
+            let mut body = client.get(first_url).send()?.into_raw_body();
+            let mut received = Vec::new();
+            let mut remaining = vec![body.declared_remaining()];
+            loop {
+                let (rest, frame) = runtime
+                    .block_on(body.read_frame_async(1, false))
+                    .expect("read one frame");
+                body = rest;
+                remaining.push(body.declared_remaining());
+                if frame.is_empty() {
+                    break;
+                }
+                received.push(frame);
+            }
+            drop(body);
+            let second = client.get(second_url).send()?.bytes()?;
+            Ok::<_, requests_native::Error>((received, remaining, second))
+        },
+        || server.signal_shutdown(),
+    )
+    .expect("blocking pooled exchange failed");
+
+    let observation = server
+        .finish()
+        .expect("blocking clean pool fixture completed");
+    assert_eq!(result.0, [&b"o"[..], b"k"]);
+    assert_eq!(result.1, [Some(2), Some(1), Some(0), Some(0)]);
+    assert_eq!(result.2, Bytes::from_static(b"ok"));
+    assert_eq!(observation.accepted_connections, 1);
+}
+
+#[cfg(feature = "blocking")]
+#[test]
 fn blocking_partial_body_drop_forces_a_second_connection() {
     let mut server = PoolServer::spawn(PoolScript::HoldFirstBody, 2, 1);
     let first_url = server.url("/blocking-pool/drop");

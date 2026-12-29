@@ -1,11 +1,13 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use bytes::Bytes;
 use pyo3::PyTraverseError;
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyNameError, PyRuntimeError, PyStopIteration, PyTypeError, PyValueError};
@@ -28,11 +30,10 @@ use requests::{
     Proxy, Timeout, TlsConfig, Uri,
 };
 
-use crate::bridge::WorkerPayload;
 use crate::errors::{
     exception_matches, map_decoder_error, map_typed_raw_response_error, map_typed_response_error,
 };
-use crate::runtime::run_with_actions_and_signal_checker;
+use crate::runtime::{Start, run_exchange, signal_wins_ready_result};
 
 #[derive(PartialEq)]
 struct RetrySnapshot {
@@ -81,6 +82,9 @@ struct AdapterState {
     prepared_getattribute: Py<PyAny>,
     poolmanager_type: Py<PyAny>,
     poolmanager_behavior: BehaviorProof,
+    manager_shape: ObjectShape,
+    pools_behavior: BehaviorProof,
+    pools_shape: ObjectShape,
     poolmanager_module: Py<PyAny>,
     proxy_manager_behavior: BehaviorProof,
     socks_manager_behavior: BehaviorProof,
@@ -131,6 +135,9 @@ struct PoolRealm {
 }
 
 type ObjectItems = Vec<(Py<PyAny>, Py<PyAny>)>;
+
+/// The instance attributes a constructor leaves behind, with their types.
+type ObjectShape = Vec<(Py<PyString>, Py<PyType>)>;
 
 struct CallableProof {
     function: Py<PyAny>,
@@ -254,10 +261,10 @@ struct BehaviorProof {
 struct ManagerProof {
     manager: Py<PyAny>,
     manager_type: Py<PyAny>,
-    class_behavior: BehaviorProof,
+    class_behavior: Arc<BehaviorProof>,
     objects: DictProof,
-    mappings: Vec<(String, MappingProof)>,
-    pools_behavior: BehaviorProof,
+    mappings: Vec<(Py<PyString>, MappingProof)>,
+    pools_behavior: Arc<BehaviorProof>,
 }
 
 struct ManagerPoolsProof {
@@ -266,12 +273,32 @@ struct ManagerPoolsProof {
     pool_container: MappingProof,
     visible_pools: Vec<(Py<PyAny>, Py<PyAny>)>,
     visible_pool_count: usize,
+    route: OnceLock<PoolRoute>,
+}
+
+/// The lookup that last selected the most recently used visible pool.
+///
+/// Repeating it returns the same pool and leaves the container's order as it
+/// is, so an unchanged container answers for `connection_from_url`.
+struct PoolRoute {
+    /// Scheme and authority, the only parts of the url the lookup reads.
+    origin: String,
+    dependencies: [Option<Py<PyAny>>; 3],
 }
 
 #[derive(Clone)]
 struct ManagerRecord {
     proof: Arc<ManagerProof>,
     pools: Arc<ManagerPoolsProof>,
+}
+
+/// A manager that a parent process had registered, with its visible pools.
+///
+/// Weak references keep neither alive in a child that drops its adapter.
+struct InheritedManager {
+    identity: usize,
+    manager: Py<PyAny>,
+    visible_pools: Vec<Py<PyAny>>,
 }
 
 struct AdapterPoolSelection {
@@ -281,11 +308,14 @@ struct AdapterPoolSelection {
 }
 
 static ADAPTER_POOLS: OnceLock<Mutex<HashMap<usize, SideEntry>>> = OnceLock::new();
+/// Registrations a forked child found, kept so that its adapters can register
+/// again although their managers have been used.
+static INHERITED_MANAGERS: Mutex<Vec<InheritedManager>> = Mutex::new(Vec::new());
 static ADAPTER_PID: AtomicU64 = AtomicU64::new(0);
 static NEXT_ADAPTER_LIFECYCLE_EPOCH: AtomicU64 = AtomicU64::new(1);
 const MANAGER_PROOF_ATTEMPTS: usize = 8;
 
-fn ensure_adapter_process() -> PyResult<()> {
+fn ensure_adapter_process(py: Python<'_>) -> PyResult<()> {
     let pid = u64::from(std::process::id());
     if ADAPTER_PID.load(Ordering::Acquire) == pid {
         return Ok(());
@@ -301,15 +331,69 @@ fn ensure_adapter_process() -> PyResult<()> {
     NEXT_ADAPTER_LIFECYCLE_EPOCH.store(1, Ordering::Release);
     ADAPTER_PID.store(pid, Ordering::Release);
     drop(table);
+    let managers = inherited
+        .values()
+        .map(|entry| InheritedManager::new(py, &entry.manager))
+        .collect::<PyResult<Vec<_>>>();
     for entry in inherited.into_values() {
         clear_realms(entry);
     }
+    let previous = std::mem::replace(&mut *inherited_managers()?, managers?);
+    drop(previous);
     Ok(())
 }
 
+fn inherited_managers() -> PyResult<MutexGuard<'static, Vec<InheritedManager>>> {
+    INHERITED_MANAGERS
+        .lock()
+        .map_err(|_| PyRuntimeError::new_err("inherited manager list lock poisoned"))
+}
+
+impl InheritedManager {
+    fn new(py: Python<'_>, record: &ManagerRecord) -> PyResult<Self> {
+        let weak = |value: &Py<PyAny>| weak_reference(value.bind(py));
+        Ok(Self {
+            identity: python_identity(py, record.proof.manager.bind(py))?,
+            manager: weak(&record.proof.manager)?,
+            visible_pools: record
+                .pools
+                .visible_pools
+                .iter()
+                .map(|(_, pool)| weak(pool))
+                .collect::<PyResult<_>>()?,
+        })
+    }
+
+    fn describes(
+        &self,
+        manager: &Bound<'_, PyAny>,
+        visible_pools: &[(Py<PyAny>, Py<PyAny>)],
+    ) -> PyResult<bool> {
+        let py = manager.py();
+        if !self.manager.bind(py).call0()?.is(manager)
+            || self.visible_pools.len() != visible_pools.len()
+        {
+            return Ok(false);
+        }
+        for (expected, (_, current)) in self.visible_pools.iter().zip(visible_pools) {
+            if !expected.bind(py).call0()?.is(current.bind(py)) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn weak_reference(value: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+    Ok(PyModule::import(value.py(), "weakref")?
+        .getattr("ref")?
+        .call1((value,))?
+        .unbind())
+}
+
 #[pyfunction]
-fn _adapter_fork_reset_trial() -> PyResult<()> {
-    ensure_adapter_process()
+fn _adapter_fork_reset_trial(py: Python<'_>) -> PyResult<()> {
+    ensure_adapter_process(py)
 }
 
 // Python GC may drop these owned, Send + Sync fields on any attached thread.
@@ -384,6 +468,46 @@ fn new_native_raw(py: Python<'_>, state: NativeAdapterRaw) -> PyResult<Bound<'_,
     raw
 }
 
+fn joined_bytes(py: Python<'_>, frames: &[Bytes]) -> PyResult<Py<PyAny>> {
+    if let [frame] = frames {
+        return Ok(PyBytes::new(py, frame).into_any().unbind());
+    }
+    let length = frames.iter().map(Bytes::len).sum();
+    let joined = PyBytes::new_with(py, length, |mut space| {
+        for frame in frames {
+            let (head, tail) = space.split_at_mut(frame.len());
+            head.copy_from_slice(frame);
+            space = tail;
+        }
+        Ok(())
+    })?;
+    Ok(joined.into_any().unbind())
+}
+
+/// Whether the caller joins all chunks, so that nobody sees their sizes.
+///
+/// `Response.content` says so with a chunk size of its own type. A replaced
+/// method on the raw response has to see the usual reads.
+fn asks_for_whole_body(
+    amount: &Bound<'_, PyAny>,
+    raw: &Bound<'_, NativeAdapterRaw>,
+) -> PyResult<bool> {
+    let py = raw.py();
+    if amount.is_exact_instance_of::<PyInt>()
+        || amount
+            .get_type()
+            .getattr_opt(intern!(py, "_requests_joins_chunks"))?
+            .is_none()
+    {
+        return Ok(false);
+    }
+    let attributes = raw.getattr(intern!(py, "__dict__"))?;
+    Ok(
+        !attributes.contains(intern!(py, "read"))?
+            && !attributes.contains(intern!(py, "stream"))?,
+    )
+}
+
 #[pyclass(module = "requests._requests_rust")]
 struct NativeAdapterStream {
     // Decoder callbacks can access this stream while raw is already borrowed.
@@ -456,12 +580,12 @@ fn _retry_policy_snapshot_trial(py: Python<'_>, retry: &Bound<'_, PyAny>) -> PyR
     record.set_item("raise_on_redirect", snapshot.policy.raise_on_redirect)?;
     record.set_item("retry_after_max", snapshot.retry_after_max)?;
     let history = PyList::empty(py);
-    for item in snapshot.history {
+    for item in &snapshot.history {
         let row = PyDict::new(py);
-        row.set_item("method", item.method)?;
-        row.set_item("url", item.url)?;
+        row.set_item("method", &item.method)?;
+        row.set_item("url", &item.url)?;
         row.set_item("status", item.status)?;
-        row.set_item("redirect_location", item.redirect_location)?;
+        row.set_item("redirect_location", &item.redirect_location)?;
         history.append(row)?;
     }
     record.set_item("history", history)?;
@@ -471,14 +595,14 @@ fn _retry_policy_snapshot_trial(py: Python<'_>, retry: &Bound<'_, PyAny>) -> PyR
 fn retry_snapshot(
     py: Python<'_>,
     retry: &Bound<'_, PyAny>,
-) -> PyResult<Result<RetrySnapshot, String>> {
+) -> PyResult<Result<Arc<RetrySnapshot>, String>> {
     let guard = retry_state(py)?;
     let retry_module = guard.retry_module.bind(py);
     let urllib3_module = guard.urllib3_module.bind(py);
     let retry_type = guard.retry_type.bind(py);
     if !module_is_current(py, intern!(py, "urllib3"), &guard.urllib3_module)?
         || !urllib3_module
-            .getattr("__version__")?
+            .getattr(intern!(py, "__version__"))?
             .is(guard.urllib3_version.bind(py))
         || !module_is_current(py, intern!(py, "urllib3.util.retry"), &guard.retry_module)?
         || !retry_module.getattr(intern!(py, "Retry"))?.is(retry_type)
@@ -512,6 +636,12 @@ fn retry_snapshot(
         return Ok(Err(
             "Retry instance shadows a guarded method or constant".to_owned()
         ));
+    }
+    let settings = retry_settings(instance_dict);
+    if let Some(settings) = &settings
+        && let Some(snapshot) = remembered_retry(py, settings)?
+    {
+        return Ok(Ok(snapshot));
     }
     let version = guard.urllib3_version.bind(py).extract::<String>()?;
     let Some(total) = retry_count(retry, "total")? else {
@@ -549,55 +679,62 @@ fn retry_snapshot(
             (
                 "method_whitelist",
                 instance_dict
-                    .get_item("method_whitelist")?
+                    .get_item(intern!(py, "method_whitelist"))?
                     .expect("contains checked"),
             )
         } else {
-            ("allowed_methods", retry.getattr("allowed_methods")?)
+            (
+                "allowed_methods",
+                retry.getattr(intern!(py, "allowed_methods"))?,
+            )
         };
     let Some(allowed_methods) = string_set(methods_value)? else {
         return Ok(Err(format!(
             "{methods_name} is not None or an iterable of exact strings"
         )));
     };
-    let Some(status_forcelist) = status_set(retry.getattr("status_forcelist")?)? else {
+    let Some(status_forcelist) = status_set(retry.getattr(intern!(py, "status_forcelist"))?)?
+    else {
         return Ok(Err(
             "status_forcelist is not an iterable of status integers".to_owned(),
         ));
     };
-    let Some(backoff_factor) = nonnegative_float(retry.getattr("backoff_factor")?)? else {
+    let Some(backoff_factor) = nonnegative_float(retry.getattr(intern!(py, "backoff_factor"))?)?
+    else {
         return Ok(Err("backoff_factor is not a nonnegative number".to_owned()));
     };
-    let backoff_max = if retry.hasattr("backoff_max")? {
-        nonnegative_float(retry.getattr("backoff_max")?)?
+    let backoff_max = if retry.hasattr(intern!(py, "backoff_max"))? {
+        nonnegative_float(retry.getattr(intern!(py, "backoff_max"))?)?
     } else {
-        nonnegative_float(retry_type.getattr("DEFAULT_BACKOFF_MAX")?)?
+        nonnegative_float(retry_type.getattr(intern!(py, "DEFAULT_BACKOFF_MAX"))?)?
     };
     let Some(backoff_max) = backoff_max else {
         return Ok(Err("backoff_max is not a nonnegative number".to_owned()));
     };
-    let backoff_jitter = if retry.hasattr("backoff_jitter")? {
-        let Some(jitter) = nonnegative_float(retry.getattr("backoff_jitter")?)? else {
+    let backoff_jitter = if retry.hasattr(intern!(py, "backoff_jitter"))? {
+        let Some(jitter) = nonnegative_float(retry.getattr(intern!(py, "backoff_jitter"))?)? else {
             return Ok(Err("backoff_jitter is not a nonnegative number".to_owned()));
         };
         jitter
     } else {
         0.0
     };
-    let Some(respect_retry_after) = exact_bool(retry.getattr("respect_retry_after_header")?)?
+    let Some(respect_retry_after) =
+        exact_bool(retry.getattr(intern!(py, "respect_retry_after_header"))?)?
     else {
         return Ok(Err(
             "respect_retry_after_header is not an exact bool".to_owned()
         ));
     };
-    let Some(raise_on_status) = exact_bool(retry.getattr("raise_on_status")?)? else {
+    let Some(raise_on_status) = exact_bool(retry.getattr(intern!(py, "raise_on_status"))?)? else {
         return Ok(Err("raise_on_status is not an exact bool".to_owned()));
     };
-    let Some(raise_on_redirect) = exact_bool(retry.getattr("raise_on_redirect")?)? else {
+    let Some(raise_on_redirect) = exact_bool(retry.getattr(intern!(py, "raise_on_redirect"))?)?
+    else {
         return Ok(Err("raise_on_redirect is not an exact bool".to_owned()));
     };
-    let retry_after_max = if retry.hasattr("retry_after_max")? {
-        let value = retry.getattr("retry_after_max")?;
+    let retry_after_max = if retry.hasattr(intern!(py, "retry_after_max"))? {
+        let value = retry.getattr(intern!(py, "retry_after_max"))?;
         if !value.is_exact_instance_of::<PyInt>() || value.is_exact_instance_of::<PyBool>() {
             return Ok(Err("retry_after_max is not a nonnegative int".to_owned()));
         }
@@ -608,12 +745,15 @@ fn retry_snapshot(
     } else {
         None
     };
-    let history = match history_snapshot(retry.getattr("history")?, guard.history_type.bind(py))? {
+    let history = match history_snapshot(
+        retry.getattr(intern!(py, "history"))?,
+        guard.history_type.bind(py),
+    )? {
         Ok(history) => history,
         Err(reason) => return Ok(Err(reason)),
     };
 
-    Ok(Ok(RetrySnapshot {
+    let snapshot = Arc::new(RetrySnapshot {
         version,
         policy: RetryPolicy {
             total,
@@ -635,7 +775,89 @@ fn retry_snapshot(
         },
         history,
         retry_after_max,
-    }))
+    });
+    if let Some(settings) = settings {
+        remember_retry(settings, &snapshot)?;
+    }
+    Ok(Ok(snapshot))
+}
+
+/// The attributes of a `Retry` whose values cannot change in place.
+type RetrySettings = Vec<(Py<PyAny>, Py<PyAny>)>;
+
+/// The policy read last, with the attribute values it was read from.
+static LAST_RETRY: Mutex<Option<Arc<RememberedRetry>>> = Mutex::new(None);
+
+struct RememberedRetry {
+    settings: RetrySettings,
+    snapshot: Arc<RetrySnapshot>,
+}
+
+fn is_empty_set(value: &Bound<'_, PyAny>) -> bool {
+    value
+        .cast_exact::<PySet>()
+        .is_ok_and(|value| value.is_empty())
+}
+
+/// Copy the attributes, or return `None` when a value could change unnoticed.
+///
+/// Every new adapter gets a new, usually empty, `status_forcelist` set. An empty
+/// set is compared by content, so it needs no identity.
+fn retry_settings(attributes: &Bound<'_, PyDict>) -> Option<RetrySettings> {
+    attributes
+        .iter()
+        .map(|(name, value)| {
+            let fixed = value.is_none()
+                || value.is_exact_instance_of::<PyBool>()
+                || value.is_exact_instance_of::<PyInt>()
+                || value.is_exact_instance_of::<PyFloat>()
+                || value.cast_exact::<PyFrozenSet>().is_ok_and(|value| {
+                    value
+                        .iter()
+                        .all(|item| item.is_exact_instance_of::<PyString>())
+                })
+                || value
+                    .cast_exact::<PyTuple>()
+                    .is_ok_and(|value| value.is_empty())
+                || is_empty_set(&value);
+            fixed.then(|| (name.unbind(), value.unbind()))
+        })
+        .collect()
+}
+
+fn last_retry() -> PyResult<MutexGuard<'static, Option<Arc<RememberedRetry>>>> {
+    LAST_RETRY
+        .lock()
+        .map_err(|_| PyRuntimeError::new_err("retry policy lock poisoned"))
+}
+
+fn remembered_retry(
+    py: Python<'_>,
+    settings: &RetrySettings,
+) -> PyResult<Option<Arc<RetrySnapshot>>> {
+    let Some(remembered) = last_retry()?.clone() else {
+        return Ok(None);
+    };
+    let unchanged = remembered.settings.len() == settings.len()
+        && remembered.settings.iter().zip(settings).all(
+            |((old_name, old_value), (name, value))| {
+                let (old_value, value) = (old_value.bind(py), value.bind(py));
+                old_name.is(name)
+                    && (old_value.is(value) || (is_empty_set(old_value) && is_empty_set(value)))
+            },
+        );
+    Ok(unchanged.then(|| Arc::clone(&remembered.snapshot)))
+}
+
+fn remember_retry(settings: RetrySettings, snapshot: &Arc<RetrySnapshot>) -> PyResult<()> {
+    let remembered = Arc::new(RememberedRetry {
+        settings,
+        snapshot: Arc::clone(snapshot),
+    });
+    let previous = last_retry()?.replace(remembered);
+    // Dropping Python objects can run finalizers, so it waits for the lock.
+    drop(previous);
+    Ok(())
 }
 
 fn initialize_retry_state(py: Python<'_>) -> PyResult<RetryStateGuard> {
@@ -662,6 +884,13 @@ fn initialize_retry_state(py: Python<'_>) -> PyResult<RetryStateGuard> {
 }
 
 fn dict_snapshot(value: &Bound<'_, PyAny>) -> PyResult<Vec<(Py<PyString>, Py<PyAny>)>> {
+    // An exact dictionary iterates without building a Python view and tuples.
+    if let Ok(dictionary) = value.cast_exact::<PyDict>() {
+        return dictionary
+            .iter()
+            .map(|(name, value)| Ok((name.cast_into::<PyString>()?.unbind(), value.unbind())))
+            .collect();
+    }
     value
         .call_method0("items")?
         .try_iter()?
@@ -983,14 +1212,26 @@ fn sequence_proof_inner(
     })
 }
 
+/// Whether `value` is a built-in constant or container without attributes that
+/// could change what it does.
+fn is_plain_value(value: &Bound<'_, PyAny>) -> bool {
+    value.is_none()
+        || value.is_exact_instance_of::<PyString>()
+        || value.is_exact_instance_of::<PyInt>()
+        || value.is_exact_instance_of::<PyBool>()
+        || value.is_exact_instance_of::<PyDict>()
+        || value.is_exact_instance_of::<PyTuple>()
+}
+
 /// Whether `value` is a type whose attributes cannot be rebound: a static type,
 /// or a heap type carrying `Py_TPFLAGS_IMMUTABLETYPE`.
 fn is_immutable_type(value: &Bound<'_, PyAny>) -> bool {
+    let py = value.py();
     const IMMUTABLE_TYPE: u64 = 1 << 8;
     const HEAP_TYPE: u64 = 1 << 9;
     value.cast::<PyType>().is_ok_and(|class| {
         class
-            .getattr("__flags__")
+            .getattr(intern!(py, "__flags__"))
             .and_then(|flags| flags.extract::<u64>())
             .is_ok_and(|flags| flags & IMMUTABLE_TYPE != 0 || flags & HEAP_TYPE == 0)
     })
@@ -1003,15 +1244,39 @@ fn is_immutable_type(value: &Bound<'_, PyAny>) -> bool {
 /// visit per walk is as strong as many.
 struct WalkMemo;
 
+type IdentitySet = HashSet<usize, BuildHasherDefault<IdentityHasher>>;
+
+/// Spreads an object's address, which no caller chooses.
+#[derive(Default)]
+struct IdentityHasher(u64);
+
+impl Hasher for IdentityHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_usize(usize::from(*byte));
+        }
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.0 = (self.0 ^ value as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.0 ^= self.0 >> 32;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 thread_local! {
-    static WALKED_CLASSES: RefCell<Option<HashSet<usize>>> = const { RefCell::new(None) };
+    static WALKED_CLASSES: RefCell<Option<IdentitySet>> = const { RefCell::new(None) };
 }
 
 impl WalkMemo {
     /// Start a walk, or do nothing in strict mode, which revisits every proof.
     fn begin() -> Self {
         WALKED_CLASSES.with_borrow_mut(|walked| {
-            *walked = (!strict_admission()).then(HashSet::new);
+            *walked = (!strict_admission())
+                .then(|| IdentitySet::with_capacity_and_hasher(64, Default::default()));
         });
         Self
     }
@@ -1037,6 +1302,13 @@ fn behavior_proof_inner(
     value: &Bound<'_, PyAny>,
     visited: &mut HashSet<usize>,
 ) -> PyResult<BehaviorProof> {
+    if is_plain_value(value) {
+        // It has no members to record, and its container compares its identity.
+        return Ok(BehaviorProof {
+            object: value.clone().unbind(),
+            details: None,
+        });
+    }
     if !visited.insert(object_identity(value)) {
         return Ok(BehaviorProof {
             object: value.clone().unbind(),
@@ -1048,10 +1320,10 @@ fn behavior_proof_inner(
         PROOF_TYPES.get_or_try_init(py, || -> PyResult<(Py<PyAny>, Py<PyAny>)> {
             Ok((
                 PyModule::import(py, "types")?
-                    .getattr("FunctionType")?
+                    .getattr(intern!(py, "FunctionType"))?
                     .unbind(),
                 PyModule::import(py, "functools")?
-                    .getattr("partial")?
+                    .getattr(intern!(py, "partial"))?
                     .unbind(),
             ))
         })?;
@@ -1063,9 +1335,13 @@ fn behavior_proof_inner(
             py, value, visited,
         )?))
     } else if value.is_instance(partial_type.bind(py))? {
-        let function = Box::new(behavior_proof_inner(py, &value.getattr("func")?, visited)?);
-        let arguments = sequence_proof_inner(py, &value.getattr("args")?, visited)?;
-        let keywords = value.getattr("keywords")?;
+        let function = Box::new(behavior_proof_inner(
+            py,
+            &value.getattr(intern!(py, "func"))?,
+            visited,
+        )?);
+        let arguments = sequence_proof_inner(py, &value.getattr(intern!(py, "args"))?, visited)?;
+        let keywords = value.getattr(intern!(py, "keywords"))?;
         let keywords = (!keywords.is_none())
             .then(|| mapping_proof_inner(py, &keywords, visited))
             .transpose()?;
@@ -1075,8 +1351,8 @@ fn behavior_proof_inner(
             keywords,
         })
     } else if value.is_instance_of::<PyType>() {
-        let bases = sequence_proof_inner(py, &value.getattr("__bases__")?, visited)?;
-        let dictionary = dict_proof_inner(py, &value.getattr("__dict__")?, visited)?;
+        let bases = sequence_proof_inner(py, &value.getattr(intern!(py, "__bases__"))?, visited)?;
+        let dictionary = dict_proof_inner(py, &value.getattr(intern!(py, "__dict__"))?, visited)?;
         Some(BehaviorDetails::Class(Box::new(ClassProof {
             dictionary,
             bases,
@@ -1084,7 +1360,8 @@ fn behavior_proof_inner(
     } else {
         let mut members = Vec::new();
         for name in ["__func__", "fget", "fset", "fdel"] {
-            if let Ok(member) = value.getattr(name)
+            // Most values have none of these, and raising for each is slow.
+            if let Ok(Some(member)) = value.getattr_opt(name)
                 && !member.is_none()
             {
                 members.push((name.to_owned(), behavior_proof_inner(py, &member, visited)?));
@@ -1104,6 +1381,46 @@ fn behavior_proof_inner(
 
 fn behavior_proof(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<BehaviorProof> {
     behavior_proof_inner(py, value, &mut HashSet::new())
+}
+
+/// Prove a manager's or container's class, reusing an earlier proof that still
+/// holds.
+///
+/// Every adapter brings a new manager of the same classes. Recording a class
+/// visits everything it can reach; checking the record costs a fraction of that
+/// and establishes the same facts.
+fn shared_class_behavior(py: Python<'_>, class: &Bound<'_, PyAny>) -> PyResult<Arc<BehaviorProof>> {
+    static SHARED: Mutex<Vec<Arc<BehaviorProof>>> = Mutex::new(Vec::new());
+    const LIMIT: usize = 8;
+    let lock = || {
+        SHARED
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("class proof table lock poisoned"))
+    };
+    let recorded = lock()?
+        .iter()
+        .find(|proof| proof.object.bind(py).is(class))
+        .map(Arc::clone);
+    if let Some(recorded) = &recorded
+        && behavior_proof_is_pristine(py, class, recorded)?
+    {
+        return Ok(Arc::clone(recorded));
+    }
+    let proof = Arc::new(behavior_proof(py, class)?);
+    let retired = {
+        let mut shared = lock()?;
+        let mut retired = shared
+            .extract_if(.., |known| known.object.bind(py).is(class))
+            .collect::<Vec<_>>();
+        if shared.len() >= LIMIT {
+            retired.push(shared.remove(0));
+        }
+        shared.push(Arc::clone(&proof));
+        retired
+    };
+    // Dropping a proof can run Python finalizers, so it waits for the lock.
+    drop(retired);
+    Ok(proof)
 }
 
 fn sequence_contents_are_pristine(
@@ -1292,6 +1609,7 @@ fn history_snapshot(
     value: Bound<'_, PyAny>,
     history_type: &Bound<'_, PyAny>,
 ) -> PyResult<Result<Vec<HistorySnapshot>, String>> {
+    let py = value.py();
     if !value.is_exact_instance_of::<PyTuple>() {
         return Ok(Err("history is not an exact tuple".to_owned()));
     }
@@ -1302,25 +1620,25 @@ fn history_snapshot(
         if !item.get_type().as_any().is(history_type) {
             return Ok(Err("history contains an unsupported row".to_owned()));
         }
-        let Ok(error) = item.getattr("error") else {
+        let Ok(error) = item.getattr(intern!(py, "error")) else {
             return Ok(Err("history row has an unsupported shape".to_owned()));
         };
         if !error.is_none() {
             return Ok(Err("history contains a Python error object".to_owned()));
         }
         let Ok(method) = item
-            .getattr("method")
+            .getattr(intern!(py, "method"))
             .and_then(|value| value.extract::<String>())
         else {
             return Ok(Err("history row method is unsupported".to_owned()));
         };
         let Ok(url) = item
-            .getattr("url")
+            .getattr(intern!(py, "url"))
             .and_then(|value| value.extract::<String>())
         else {
             return Ok(Err("history row URL is unsupported".to_owned()));
         };
-        let Ok(status) = item.getattr("status") else {
+        let Ok(status) = item.getattr(intern!(py, "status")) else {
             return Ok(Err("history row status is unsupported".to_owned()));
         };
         let status = if status.is_none() {
@@ -1331,7 +1649,7 @@ fn history_snapshot(
             };
             Some(status)
         };
-        let Ok(redirect) = item.getattr("redirect_location") else {
+        let Ok(redirect) = item.getattr(intern!(py, "redirect_location")) else {
             return Ok(Err("history row redirect is unsupported".to_owned()));
         };
         let redirect_location = if redirect.is_none() {
@@ -1384,16 +1702,8 @@ struct NativeSendInput {
     pool_maxsize: usize,
     pool_connections: usize,
     pool_block: bool,
-    retry: RetrySnapshot,
+    retry: Arc<RetrySnapshot>,
 }
-
-enum AdapterSendAction {}
-
-impl WorkerPayload for AdapterSendAction {}
-
-enum AdapterSendReply {}
-
-impl WorkerPayload for AdapterSendReply {}
 
 #[derive(Clone, Copy)]
 struct ProxyManagerConfiguration {
@@ -1534,6 +1844,15 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
     let poolmanager_type = adapters.getattr("PoolManager")?;
     let poolmanager_module = PyModule::import(py, "urllib3.poolmanager")?;
     let poolmanager_behavior = behavior_proof(py, &poolmanager_type)?;
+    let construction = PyDict::new(py);
+    construction.set_item("num_pools", 1)?;
+    construction.set_item("maxsize", 1)?;
+    construction.set_item("block", false)?;
+    let built_manager = poolmanager_type.call((), Some(&construction))?;
+    let built_pools = built_manager.getattr("pools")?;
+    let manager_shape = object_shape(&built_manager)?;
+    let pools_behavior = behavior_proof(py, built_pools.get_type().as_any())?;
+    let pools_shape = object_shape(&built_pools)?;
     let proxy_manager_behavior = behavior_proof(py, &poolmanager_module.getattr("ProxyManager")?)?;
     let socks_manager = adapters.getattr("SOCKSProxyManager")?;
     let socks_manager_behavior = behavior_proof(py, &socks_manager)?;
@@ -1596,6 +1915,9 @@ fn initialize_adapter_state(py: Python<'_>) -> PyResult<AdapterState> {
         prepared_getattribute,
         poolmanager_type: poolmanager_type.unbind(),
         poolmanager_behavior,
+        manager_shape,
+        pools_behavior,
+        pools_shape,
         poolmanager_module: poolmanager_module.into_any().unbind(),
         proxy_manager_behavior,
         socks_manager_behavior,
@@ -1857,15 +2179,15 @@ fn timeout_value(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Option<Ti
     let timeout_type = adapter_state(py)?
         .adapters_module
         .bind(py)
-        .getattr("TimeoutSauce")?;
+        .getattr(intern!(py, "TimeoutSauce"))?;
     if !value.get_type().as_any().is(&timeout_type) {
         return Ok(None);
     }
-    if !value.getattr("total")?.is_none() {
+    if !value.getattr(intern!(py, "total"))?.is_none() {
         return Ok(None);
     }
-    let connect = value.getattr("connect_timeout")?;
-    let read = value.getattr("read_timeout")?;
+    let connect = value.getattr(intern!(py, "connect_timeout"))?;
+    let read = value.getattr(intern!(py, "read_timeout"))?;
     let Some(connect) = duration_value(&connect)? else {
         return Ok(None);
     };
@@ -1889,7 +2211,7 @@ fn tls_value(
             let bundle = adapter_state(py)?
                 .adapters_module
                 .bind(py)
-                .getattr("DEFAULT_CA_BUNDLE_PATH")?;
+                .getattr(intern!(py, "DEFAULT_CA_BUNDLE_PATH"))?;
             if !bundle.is_exact_instance_of::<PyString>() {
                 return Ok(None);
             }
@@ -1958,7 +2280,7 @@ fn proxy_value(
     }
     let module = adapter_state(py)?.adapters_module.bind(py);
     let selected = module
-        .getattr("select_proxy")?
+        .getattr(intern!(py, "select_proxy"))?
         .call1((request_url, proxies))?;
     if selected.is_none() {
         return Ok(Some((None, None)));
@@ -1967,7 +2289,7 @@ fn proxy_value(
         return Ok(None);
     }
     let selected = module
-        .getattr("prepend_scheme_if_needed")?
+        .getattr(intern!(py, "prepend_scheme_if_needed"))?
         .call1((selected, "http"))?
         .extract::<String>()?;
     let uri = match Uri::from_str(&selected) {
@@ -1998,20 +2320,20 @@ fn request_headers(
     py: Python<'_>,
     request: &Bound<'_, PyAny>,
 ) -> PyResult<Option<(HeaderMap, Vec<String>)>> {
-    let headers = request.getattr("headers")?;
+    let headers = request.getattr(intern!(py, "headers"))?;
     let header_type = adapter_state(py)?
         .adapters_module
         .bind(py)
-        .getattr("CaseInsensitiveDict")?;
+        .getattr(intern!(py, "CaseInsensitiveDict"))?;
     if !headers.get_type().as_any().is(&header_type) {
         return Ok(None);
     }
-    let store = headers.getattr("_store")?;
-    let ordered_dict = PyModule::import(py, "collections")?.getattr("OrderedDict")?;
+    let store = headers.getattr(intern!(py, "_store"))?;
+    let ordered_dict = PyModule::import(py, "collections")?.getattr(intern!(py, "OrderedDict"))?;
     if !store.get_type().as_any().is(&ordered_dict) {
         return Ok(None);
     }
-    let items = store.call_method0("values")?;
+    let items = store.call_method0(intern!(py, "values"))?;
     let mut native = HeaderMap::new();
     let mut names = Vec::new();
     for item in items.try_iter()? {
@@ -2039,12 +2361,14 @@ fn request_headers(
 }
 
 fn request_body_is_supported(request: &Bound<'_, PyAny>) -> PyResult<bool> {
-    let body = request.getattr("body")?;
+    let py = request.py();
+    let body = request.getattr(intern!(py, "body"))?;
     Ok(body.is_none() || body.is_exact_instance_of::<PyBytes>())
 }
 
 fn request_body(request: &Bound<'_, PyAny>) -> PyResult<Option<Option<Vec<u8>>>> {
-    let body = request.getattr("body")?;
+    let py = request.py();
+    let body = request.getattr(intern!(py, "body"))?;
     if body.is_none() {
         return Ok(Some(None));
     }
@@ -2125,23 +2449,24 @@ fn native_send_input(
     {
         return Ok(Err("adapter identities are not pristine".to_owned()));
     }
-    let config = adapter.getattr("config")?;
+    let config = adapter.getattr(intern!(py, "config"))?;
     if !config.is_exact_instance_of::<PyDict>() || !config.is_empty()? {
         return Ok(Err("adapter config is not an empty exact dict".to_owned()));
     }
-    let Some(pool_maxsize) = exact_usize(adapter.getattr("_pool_maxsize")?) else {
+    let Some(pool_maxsize) = exact_usize(adapter.getattr(intern!(py, "_pool_maxsize"))?) else {
         return Ok(Err("pool maximum is unsupported".to_owned()));
     };
     if pool_maxsize == 0 {
         return Ok(Err("zero-sized native pools are unsupported".to_owned()));
     }
-    let Some(pool_connections) = exact_usize(adapter.getattr("_pool_connections")?) else {
+    let Some(pool_connections) = exact_usize(adapter.getattr(intern!(py, "_pool_connections"))?)
+    else {
         return Ok(Err("pool settings are unsupported".to_owned()));
     };
-    let Some(pool_block) = exact_bool(adapter.getattr("_pool_block")?)? else {
+    let Some(pool_block) = exact_bool(adapter.getattr(intern!(py, "_pool_block"))?)? else {
         return Ok(Err("pool settings are unsupported".to_owned()));
     };
-    let method_value = request.getattr("method")?;
+    let method_value = request.getattr(intern!(py, "method"))?;
     if !method_value.is_exact_instance_of::<PyString>() {
         return Ok(Err("request method is unsupported".to_owned()));
     }
@@ -2150,7 +2475,7 @@ fn native_send_input(
         Ok(method) => method,
         Err(_) => return Ok(Err("request method is unsupported".to_owned())),
     };
-    let url_value = request.getattr("url")?;
+    let url_value = request.getattr(intern!(py, "url"))?;
     if !url_value.is_exact_instance_of::<PyString>() {
         return Ok(Err("request URL is unsupported".to_owned()));
     }
@@ -2191,14 +2516,14 @@ fn native_send_input(
         };
         url
     } else {
-        let path_url = request.getattr("path_url")?;
+        let path_url = request.getattr(intern!(py, "path_url"))?;
         if !path_url.is_exact_instance_of::<PyString>() {
             return Ok(Err("request path URL is unsupported".to_owned()));
         }
         path_url.extract::<String>()?
     };
     let walk = WalkMemo::begin();
-    let retry_object = adapter.getattr("max_retries")?;
+    let retry_object = adapter.getattr(intern!(py, "max_retries"))?;
     let retry = match retry_snapshot(py, &retry_object)? {
         Ok(retry) => retry,
         Err(reason) => return Ok(Err(reason)),
@@ -2210,10 +2535,11 @@ fn native_send_input(
         return Ok(Err("adapter identities changed during admission".to_owned()));
     }
     if strict_admission() {
-        let revalidated_retry = match retry_snapshot(py, &adapter.getattr("max_retries")?)? {
-            Ok(retry) => retry,
-            Err(reason) => return Ok(Err(reason)),
-        };
+        let revalidated_retry =
+            match retry_snapshot(py, &adapter.getattr(intern!(py, "max_retries"))?)? {
+                Ok(retry) => retry,
+                Err(reason) => return Ok(Err(reason)),
+            };
         if revalidated_retry != retry {
             return Ok(Err("Retry state changed during admission".to_owned()));
         }
@@ -2263,18 +2589,19 @@ fn native_send_input(
     }))
 }
 
-fn adapter_id(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<usize> {
+fn python_identity(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<usize> {
     if cfg!(not(PyPy)) {
-        return Ok(object_identity(adapter));
+        return Ok(object_identity(value));
     }
     PyModule::import(py, "builtins")?
         .getattr("id")?
-        .call1((adapter,))?
+        .call1((value,))?
         .extract()
 }
 
 fn manager_pool_count(manager: &Bound<'_, PyAny>) -> PyResult<usize> {
-    manager.getattr("pools")?.len()
+    let py = manager.py();
+    manager.getattr(intern!(py, "pools"))?.len()
 }
 
 fn next_adapter_lifecycle_epoch() -> u64 {
@@ -2283,8 +2610,8 @@ fn next_adapter_lifecycle_epoch() -> u64 {
 
 fn manager_pools_proof(manager: &Bound<'_, PyAny>) -> PyResult<ManagerPoolsProof> {
     let py = manager.py();
-    let pools = manager.getattr("pools")?;
-    let pool_container = mapping_proof(&pools.getattr("_container")?)?;
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    let pool_container = mapping_proof(&pools.getattr(intern!(py, "_container"))?)?;
     let visible_pools = pool_container
         .items
         .iter()
@@ -2293,11 +2620,137 @@ fn manager_pools_proof(manager: &Bound<'_, PyAny>) -> PyResult<ManagerPoolsProof
     let visible_pool_count = visible_pools.len();
     Ok(ManagerPoolsProof {
         pools: pools.clone().unbind(),
-        pools_dict: dict_proof(py, &pools.getattr("__dict__")?)?,
+        pools_dict: dict_proof(py, &pools.getattr(intern!(py, "__dict__"))?)?,
         pool_container,
         visible_pools,
         visible_pool_count,
+        route: OnceLock::new(),
     })
+}
+
+fn url_origin(url: &str) -> Option<&str> {
+    let authority = url.find("://")? + 3;
+    let end = url[authority..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(url.len(), |index| authority + index);
+    Some(&url[..end])
+}
+
+/// Module state `connection_from_url` reads that admission does not cover.
+fn route_dependencies(py: Python<'_>, origin: &str) -> PyResult<[Option<Py<PyAny>>; 3]> {
+    let globals = py.import(intern!(py, "urllib3.poolmanager"))?.dict();
+    let ports = globals.get_item(intern!(py, "port_by_scheme"))?;
+    let scheme = if origin
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https:"))
+    {
+        intern!(py, "https")
+    } else {
+        intern!(py, "http")
+    };
+    let port = ports
+        .as_ref()
+        .and_then(|ports| ports.cast_exact::<PyDict>().ok())
+        .map(|ports| ports.get_item(scheme))
+        .transpose()?
+        .flatten();
+    Ok([
+        globals
+            .get_item(intern!(py, "parse_url"))?
+            .map(Bound::unbind),
+        ports.map(Bound::unbind),
+        port.map(Bound::unbind),
+    ])
+}
+
+fn route_matches(py: Python<'_>, route: &PoolRoute, origin: &str) -> PyResult<bool> {
+    if route.origin != origin {
+        return Ok(false);
+    }
+    let current = route_dependencies(py, origin)?;
+    Ok(current
+        .iter()
+        .zip(&route.dependencies)
+        .all(|pair| match pair {
+            (Some(current), Some(recorded)) => current.is(recorded),
+            _ => false,
+        }))
+}
+
+/// Return the pool `connection_from_url` would, when the recorded container
+/// proves that calling it again could not change anything.
+fn routed_direct_pool<'py>(
+    identity: usize,
+    expected_lifecycle_epoch: u64,
+    manager: &Bound<'py, PyAny>,
+    url: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = manager.py();
+    let Some(origin) = url_origin(url) else {
+        return Ok(None);
+    };
+    let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
+    let recorded = {
+        let table = registry
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
+        match table.get(&identity) {
+            Some(entry)
+                if entry.lifecycle_epoch == expected_lifecycle_epoch
+                    && entry.manager.proof.manager.as_ptr() == manager.as_ptr() =>
+            {
+                Arc::clone(&entry.manager.pools)
+            }
+            _ => return Ok(None),
+        }
+    };
+    let (Some(route), Some((_, pool))) = (recorded.route.get(), recorded.visible_pools.last())
+    else {
+        return Ok(None);
+    };
+    if !route_matches(py, route, origin)?
+        || !manager_pools_proof_is_pristine(py, manager, recorded.as_ref())?
+    {
+        return Ok(None);
+    }
+    Ok(Some(pool.bind(py).clone()))
+}
+
+fn record_direct_route(
+    identity: usize,
+    manager: &Bound<'_, PyAny>,
+    url: &str,
+    pool: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let py = manager.py();
+    let Some(origin) = url_origin(url) else {
+        return Ok(());
+    };
+    let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
+    let recorded = {
+        let table = registry
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
+        match table.get(&identity) {
+            Some(entry) if entry.manager.proof.manager.as_ptr() == manager.as_ptr() => {
+                Arc::clone(&entry.manager.pools)
+            }
+            _ => return Ok(()),
+        }
+    };
+    if recorded
+        .visible_pools
+        .last()
+        .is_some_and(|(_, last)| last.bind(py).is(pool))
+    {
+        // Another origin that selects the same pool, such as one with
+        // credentials, takes the full lookup.
+        let _ = recorded.route.set(PoolRoute {
+            origin: origin.to_owned(),
+            dependencies: route_dependencies(py, origin)?,
+        });
+    }
+    Ok(())
 }
 
 fn stable_manager_pools_proof(
@@ -2319,58 +2772,10 @@ fn manager_proof(
 ) -> PyResult<Option<ManagerRecord>> {
     let py = manager.py();
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
-        let mut mappings = Vec::new();
-        for name in [
-            "headers",
-            "connection_pool_kw",
-            "pool_classes_by_scheme",
-            "key_fn_by_scheme",
-            "proxy_headers",
-        ] {
-            if let Ok(mapping) = manager.getattr(name) {
-                let proof = if matches!(name, "pool_classes_by_scheme" | "key_fn_by_scheme") {
-                    let Some(proof) = routing_mapping_snapshot(&mapping)? else {
-                        return Ok(None);
-                    };
-                    proof
-                } else {
-                    mapping_proof(&mapping)?
-                };
-                mappings.push((name.to_owned(), proof));
-            }
-        }
-        let Some(candidate_pool_classes) = mappings
-            .iter()
-            .find(|(name, _)| name == "pool_classes_by_scheme")
-            .map(|(_, proof)| proof)
+        let Some(record) = manager_record(manager, pool_classes_by_scheme, key_fn_by_scheme)?
         else {
             return Ok(None);
         };
-        let Some(candidate_key_fns) = mappings
-            .iter()
-            .find(|(name, _)| name == "key_fn_by_scheme")
-            .map(|(_, proof)| proof)
-        else {
-            return Ok(None);
-        };
-        if !routing_mapping_matches_canonical(py, candidate_pool_classes, pool_classes_by_scheme)?
-            || !routing_mapping_matches_canonical(py, candidate_key_fns, key_fn_by_scheme)?
-        {
-            return Ok(None);
-        }
-        let pools = manager.getattr("pools")?;
-        let proof = Arc::new(ManagerProof {
-            manager: manager.clone().unbind(),
-            manager_type: manager.get_type().into_any().unbind(),
-            class_behavior: behavior_proof(py, manager.get_type().as_any())?,
-            objects: dict_proof(py, &manager.getattr("__dict__")?)?,
-            mappings,
-            pools_behavior: behavior_proof(py, pools.get_type().as_any())?,
-        });
-        let Some(pools) = stable_manager_pools_proof(manager)? else {
-            continue;
-        };
-        let record = ManagerRecord { proof, pools };
         if manager_proof_is_pristine(py, manager, &record)? {
             return Ok(Some(record));
         }
@@ -2378,7 +2783,62 @@ fn manager_proof(
     Ok(None)
 }
 
+/// Record a manager without checking that it stayed as it was meanwhile.
+fn manager_record(
+    manager: &Bound<'_, PyAny>,
+    pool_classes_by_scheme: &MappingProof,
+    key_fn_by_scheme: &MappingProof,
+) -> PyResult<Option<ManagerRecord>> {
+    let py = manager.py();
+    let mut mappings = Vec::with_capacity(5);
+    for (name, canonical) in [
+        (intern!(py, "headers"), None),
+        (intern!(py, "connection_pool_kw"), None),
+        (
+            intern!(py, "pool_classes_by_scheme"),
+            Some(pool_classes_by_scheme),
+        ),
+        (intern!(py, "key_fn_by_scheme"), Some(key_fn_by_scheme)),
+        (intern!(py, "proxy_headers"), None),
+    ] {
+        let mapping = manager.getattr_opt(name).ok().flatten();
+        let proof = match (mapping, canonical) {
+            (Some(mapping), Some(canonical)) => {
+                let Some(proof) = routing_mapping_snapshot(&mapping)? else {
+                    return Ok(None);
+                };
+                if !routing_mapping_matches_canonical(py, &proof, canonical)? {
+                    return Ok(None);
+                }
+                proof
+            }
+            (Some(mapping), None) => mapping_proof(&mapping)?,
+            (None, Some(_)) => return Ok(None),
+            (None, None) => continue,
+        };
+        mappings.push((name.clone().unbind(), proof));
+    }
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    let proof = Arc::new(ManagerProof {
+        manager: manager.clone().unbind(),
+        manager_type: manager.get_type().into_any().unbind(),
+        class_behavior: shared_class_behavior(py, manager.get_type().as_any())?,
+        objects: dict_proof(py, &manager.getattr(intern!(py, "__dict__"))?)?,
+        mappings,
+        pools_behavior: shared_class_behavior(py, pools.get_type().as_any())?,
+    });
+    let pools = Arc::new(manager_pools_proof(manager)?);
+    Ok(Some(ManagerRecord { proof, pools }))
+}
+
 fn object_items(value: &Bound<'_, PyAny>) -> PyResult<ObjectItems> {
+    // An exact dictionary iterates without building a Python view and tuples.
+    if let Ok(dictionary) = value.cast_exact::<PyDict>() {
+        return Ok(dictionary
+            .iter()
+            .map(|(key, value)| (key.unbind(), value.unbind()))
+            .collect());
+    }
     value
         .call_method0("items")?
         .try_iter()?
@@ -2399,7 +2859,9 @@ fn mapping_proof_inner(
     let mut behaviors = Vec::new();
     for (_, item) in &items {
         let item = item.bind(py);
-        if item.hasattr("items")? && visited.insert(object_identity(item)) {
+        if item.getattr_opt(intern!(py, "items"))?.is_some()
+            && visited.insert(object_identity(item))
+        {
             behaviors.push(BehaviorProof {
                 object: item.clone().unbind(),
                 details: Some(BehaviorDetails::Mapping(Box::new(mapping_proof_inner(
@@ -2503,14 +2965,7 @@ fn mapping_proof_is_pristine(
     if !same_object(py, value, proof.mapping.bind(py))? {
         return Ok(false);
     }
-    // An exact dictionary iterates without building a Python view and tuples.
-    let current = match value.cast_exact::<PyDict>() {
-        Ok(dictionary) => dictionary
-            .iter()
-            .map(|(key, value)| (key.unbind(), value.unbind()))
-            .collect(),
-        Err(_) => object_items(value)?,
-    };
+    let current = object_items(value)?;
     if current.len() != proof.items.len() {
         return Ok(false);
     }
@@ -2542,7 +2997,7 @@ fn manager_immutable_proof_is_pristine(
         return Ok(false);
     }
     for (name, expected) in &proof.mappings {
-        if !mapping_proof_is_pristine(py, &manager.getattr(name.as_str())?, expected)? {
+        if !mapping_proof_is_pristine(py, &manager.getattr(name.bind(py))?, expected)? {
             return Ok(false);
         }
     }
@@ -2991,10 +3446,11 @@ fn canonical_proxy_manager_is_pristine(
 }
 
 fn visible_pools(manager: &Bound<'_, PyAny>) -> PyResult<Vec<(Py<PyAny>, Py<PyAny>)>> {
+    let py = manager.py();
     manager
-        .getattr("pools")?
-        .getattr("_container")?
-        .call_method0("items")?
+        .getattr(intern!(py, "pools"))?
+        .getattr(intern!(py, "_container"))?
+        .call_method0(intern!(py, "items"))?
         .try_iter()?
         .map(|item| {
             let item = item?;
@@ -3013,49 +3469,121 @@ fn manager_identity_is_pristine(py: Python<'_>, manager: &Bound<'_, PyAny>) -> P
     if !behavior_proof_is_pristine(py, manager_type, &state.poolmanager_behavior)? {
         return Ok(false);
     }
-    let dictionary = manager.getattr("__dict__")?;
+    let dictionary = manager.getattr(intern!(py, "__dict__"))?;
     let Ok(_dictionary) = dictionary.cast::<PyDict>() else {
         return Ok(false);
     };
     Ok(true)
 }
 
+fn object_shape(value: &Bound<'_, PyAny>) -> PyResult<ObjectShape> {
+    value
+        .getattr("__dict__")?
+        .cast_into::<PyDict>()?
+        .iter()
+        .map(|(name, value)| {
+            Ok((
+                name.cast_into::<PyString>()?.unbind(),
+                value.get_type().unbind(),
+            ))
+        })
+        .collect()
+}
+
+fn object_has_shape(value: &Bound<'_, PyAny>, shape: &ObjectShape) -> PyResult<bool> {
+    let py = value.py();
+    let dictionary = value.getattr(intern!(py, "__dict__"))?;
+    let Ok(dictionary) = dictionary.cast_exact::<PyDict>() else {
+        return Ok(false);
+    };
+    if dictionary.len() != shape.len() {
+        return Ok(false);
+    }
+    for (name, expected) in shape {
+        let Some(current) = dictionary.get_item(name)? else {
+            return Ok(false);
+        };
+        if !current.get_type().is(expected.bind(py)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether nobody has touched `manager` since its constructor returned.
+///
+/// An adapter registers on its first send. User code can reach the manager
+/// before that, so anything the constructor did not leave there, including a
+/// visible pool, keeps the adapter on the Python transport. The remaining values
+/// are compared by `manager_configuration_is_pristine` and `manager_proof`.
+fn manager_is_as_built(py: Python<'_>, manager: &Bound<'_, PyAny>) -> PyResult<bool> {
+    let state = adapter_state(py)?;
+    if !object_has_shape(manager, &state.manager_shape)? {
+        return Ok(false);
+    }
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    if !pools
+        .get_type()
+        .as_any()
+        .is(state.pools_behavior.object.bind(py))
+        || !behavior_proof_is_pristine(py, pools.get_type().as_any(), &state.pools_behavior)?
+        || !object_has_shape(&pools, &state.pools_shape)?
+    {
+        return Ok(false);
+    }
+    let visible_pools = visible_pools(manager)?;
+    if visible_pools.is_empty() {
+        return Ok(true);
+    }
+    // A child process finds the pools that its parent opened.
+    let identity = python_identity(py, manager)?;
+    let candidates = inherited_managers()?
+        .extract_if(.., |candidate| candidate.identity == identity)
+        .collect::<Vec<_>>();
+    for candidate in candidates {
+        if candidate.describes(manager, &visible_pools)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn manager_configuration_is_pristine(
     adapter: &Bound<'_, PyAny>,
     manager: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    let kwargs = manager.getattr("connection_pool_kw")?;
+    let py = adapter.py();
+    let kwargs = manager.getattr(intern!(py, "connection_pool_kw"))?;
     let Ok(kwargs) = kwargs.cast::<PyDict>() else {
         return Ok(false);
     };
     if kwargs.len() != 2 {
         return Ok(false);
     }
-    let Some(maxsize) = kwargs.get_item("maxsize")? else {
+    let Some(maxsize) = kwargs.get_item(intern!(py, "maxsize"))? else {
         return Ok(false);
     };
-    let Some(block) = kwargs.get_item("block")? else {
+    let Some(block) = kwargs.get_item(intern!(py, "block"))? else {
         return Ok(false);
     };
     let configured_block = exact_bool(block)?;
-    if exact_usize(maxsize) != exact_usize(adapter.getattr("_pool_maxsize")?)
+    if exact_usize(maxsize) != exact_usize(adapter.getattr(intern!(py, "_pool_maxsize"))?)
         || configured_block.is_none()
-        || configured_block != exact_bool(adapter.getattr("_pool_block")?)?
+        || configured_block != exact_bool(adapter.getattr(intern!(py, "_pool_block"))?)?
     {
         return Ok(false);
     }
-    let headers = manager.getattr("headers")?;
+    let headers = manager.getattr(intern!(py, "headers"))?;
     if !headers.is_exact_instance_of::<PyDict>() || !headers.is_empty()? {
         return Ok(false);
     }
-    let pools = manager.getattr("pools")?;
-    let Some(maximum_pools) = exact_usize(pools.getattr("_maxsize")?) else {
+    let pools = manager.getattr(intern!(py, "pools"))?;
+    let Some(maximum_pools) = exact_usize(pools.getattr(intern!(py, "_maxsize"))?) else {
         return Ok(false);
     };
-    Ok(
-        maximum_pools == exact_usize(adapter.getattr("_pool_connections")?).unwrap_or(usize::MAX)
-            && pools.getattr("dispose_func")?.is_none(),
-    )
+    Ok(maximum_pools
+        == exact_usize(adapter.getattr(intern!(py, "_pool_connections"))?).unwrap_or(usize::MAX)
+        && pools.getattr(intern!(py, "dispose_func"))?.is_none())
 }
 
 fn exact_dict_snapshot_is_current(
@@ -3080,8 +3608,8 @@ fn exact_dict_snapshot_is_current(
 }
 
 fn registered_adapter_pristine(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<bool> {
-    ensure_adapter_process()?;
-    let identity = adapter_id(py, adapter)?;
+    ensure_adapter_process(py)?;
+    let identity = python_identity(py, adapter)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
         let (
@@ -3109,8 +3637,8 @@ fn registered_adapter_pristine(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> Py
         };
         let pristine = (|| -> PyResult<Option<bool>> {
             let referent = weak_adapter.bind(py).call0()?;
-            let manager = adapter.getattr("poolmanager")?;
-            let proxy_managers = adapter.getattr("proxy_manager")?;
+            let manager = adapter.getattr(intern!(py, "poolmanager"))?;
+            let proxy_managers = adapter.getattr(intern!(py, "proxy_manager"))?;
             let Ok(proxy_managers) = proxy_managers.cast_exact::<PyDict>() else {
                 return Ok(Some(false));
             };
@@ -3136,7 +3664,7 @@ fn registered_adapter_pristine(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> Py
             if !manager_proof_is_pristine(py, &manager, &direct_manager)? {
                 return Ok(Some(false));
             }
-            let current_proxy_managers = adapter.getattr("proxy_manager")?;
+            let current_proxy_managers = adapter.getattr(intern!(py, "proxy_manager"))?;
             let Ok(current_proxy_managers) = current_proxy_managers.cast_exact::<PyDict>() else {
                 return Ok(Some(false));
             };
@@ -3186,7 +3714,7 @@ fn _adapter_register_trial(
     adapter: &Bound<'_, PyAny>,
     callback: &Bound<'_, PyAny>,
 ) -> PyResult<bool> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -3194,7 +3722,7 @@ fn _adapter_register_trial(
     {
         return Ok(false);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let existing_reference = {
         let table = table
@@ -3209,13 +3737,12 @@ fn _adapter_register_trial(
     {
         return registered_adapter_pristine(py, adapter);
     }
-    let manager = adapter.getattr("poolmanager")?;
-    if !manager_identity_is_pristine(py, &manager)?
-        || !manager_configuration_is_pristine(adapter, &manager)?
-    {
+    let _walk = WalkMemo::begin();
+    let manager = adapter.getattr(intern!(py, "poolmanager"))?;
+    if !manager_identity_is_pristine(py, &manager)? {
         return Ok(false);
     }
-    let proxy_managers = adapter.getattr("proxy_manager")?;
+    let proxy_managers = adapter.getattr(intern!(py, "proxy_manager"))?;
     let Ok(proxy_managers) = proxy_managers.cast_exact::<PyDict>() else {
         return Ok(false);
     };
@@ -3224,11 +3751,11 @@ fn _adapter_register_trial(
     }
     let proxy_mapping = Arc::new(proxy_managers.clone().into_any().unbind());
     let weak_adapter = PyModule::import(py, "weakref")?
-        .getattr("ref")?
+        .getattr(intern!(py, "ref"))?
         .call1((adapter, callback))?
         .unbind();
     let state = adapter_state(py)?;
-    let Some(manager_proof) = manager_proof(
+    let Some(manager_proof) = manager_record(
         &manager,
         &state.http_pool_classes_by_scheme,
         &state.key_fn_by_scheme,
@@ -3236,6 +3763,12 @@ fn _adapter_register_trial(
     else {
         return Ok(false);
     };
+    // Every send compares the manager with this record. Checking the manager
+    // after recording it therefore also covers a change made in between.
+    if !manager_configuration_is_pristine(adapter, &manager)? || !manager_is_as_built(py, &manager)?
+    {
+        return Ok(false);
+    }
     let mut table = table
         .lock()
         .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
@@ -3265,7 +3798,7 @@ fn _adapter_reference_trial(
     py: Python<'_>,
     adapter: &Bound<'_, PyAny>,
 ) -> PyResult<Option<Py<PyAny>>> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -3273,7 +3806,7 @@ fn _adapter_reference_trial(
     {
         return Ok(None);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let weak_adapter = {
         let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
         let table = table
@@ -3299,7 +3832,7 @@ fn record_visible_proxy_manager(
     expected_lifecycle_epoch: u64,
     configuration: ProxyManagerConfiguration,
 ) -> PyResult<bool> {
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
         let (proof_revision, proxy_mapping, expected_managers) = {
@@ -3498,8 +4031,8 @@ fn record_visible_direct_manager(
 }
 
 #[pyfunction]
-fn _adapter_drop_trial(identity: usize) -> PyResult<usize> {
-    ensure_adapter_process()?;
+fn _adapter_drop_trial(py: Python<'_>, identity: usize) -> PyResult<usize> {
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut table = table
         .lock()
@@ -3519,7 +4052,7 @@ fn _adapter_drop_reference_trial(
     identity: usize,
     reference: &Bound<'_, PyAny>,
 ) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut table = table
         .lock()
@@ -3562,7 +4095,7 @@ fn clear_realm(realm: PoolRealm) {
 }
 
 fn reap_adapter_pools(py: Python<'_>) -> PyResult<()> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let candidates = {
         let table = registry
@@ -3610,10 +4143,10 @@ fn adapter_pool(
     adapter: &Bound<'_, PyAny>,
     input: &NativeSendInput,
 ) -> PyResult<Result<AdapterPoolSelection, String>> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     reap_adapter_pools(py)?;
-    let identity = adapter_id(py, adapter)?;
-    let poolmanager = adapter.getattr("poolmanager")?;
+    let identity = python_identity(py, adapter)?;
+    let poolmanager = adapter.getattr(intern!(py, "poolmanager"))?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let (lifecycle_epoch, weak_adapter, manager_address, has_pool) = {
         let table = registry
@@ -3736,13 +4269,13 @@ fn response_helpers(py: Python<'_>) -> PyResult<&ResponseHelperState> {
     RESPONSE_HELPERS.get_or_try_init(py, || {
         Ok(ResponseHelperState {
             header_dict: PyModule::import(py, "urllib3._collections")?
-                .getattr("HTTPHeaderDict")?
+                .getattr(intern!(py, "HTTPHeaderDict"))?
                 .unbind(),
             http_message: PyModule::import(py, "http.client")?
-                .getattr("HTTPMessage")?
+                .getattr(intern!(py, "HTTPMessage"))?
                 .unbind(),
             simple_namespace: PyModule::import(py, "types")?
-                .getattr("SimpleNamespace")?
+                .getattr(intern!(py, "SimpleNamespace"))?
                 .unbind(),
         })
     })
@@ -3761,7 +4294,7 @@ fn header_text(value: &[u8]) -> String {
 fn response_headers(py: Python<'_>, headers: &[(String, Vec<u8>)]) -> PyResult<Py<PyAny>> {
     let result = response_helpers(py)?.header_dict.bind(py).call0()?;
     for (name, value) in headers {
-        result.call_method1("add", (name, header_text(value)))?;
+        result.call_method1(intern!(py, "add"), (name, header_text(value)))?;
     }
     Ok(result.unbind())
 }
@@ -3778,10 +4311,10 @@ fn original_response(py: Python<'_>, headers: &[(String, Vec<u8>)]) -> PyResult<
     let helpers = response_helpers(py)?;
     let message = helpers.http_message.bind(py).call0()?;
     for (name, value) in headers {
-        message.call_method1("add_header", (name, header_text(value)))?;
+        message.call_method1(intern!(py, "set_raw"), (name, header_text(value)))?;
     }
     let kwargs = PyDict::new(py);
-    kwargs.set_item("msg", message)?;
+    kwargs.set_item(intern!(py, "msg"), message)?;
     Ok(helpers
         .simple_namespace
         .bind(py)
@@ -3834,11 +4367,10 @@ fn sleep_before_retry(py: Python<'_>, state: &RetryState, retry_after: f64) -> P
 
 fn drain_response(py: Python<'_>, response: AdapterResponse) -> PyResult<()> {
     let body = response.into_raw_body();
-    let drained = run_with_actions_and_signal_checker(
+    let drained = run_exchange(
         py,
-        move |_actions| async move { body.read_async(None, true).await },
-        |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-        |py| py.check_signals(),
+        async move { body.read_async(None, true).await },
+        Start::MayBeReady,
     )?;
     let _ = drained;
     Ok(())
@@ -4295,7 +4827,7 @@ fn build_python_response(
     )?;
     raw.setattr("_request_url", request_url)?;
     Ok(adapter
-        .call_method1("build_response", (request, raw))?
+        .call_method1(intern!(py, "build_response"), (request, raw))?
         .unbind())
 }
 
@@ -4379,8 +4911,9 @@ fn native_adapter_leaf(
     };
     let pool = Arc::clone(&selection.pool);
     let python_pool = if let Some(proxy) = &input.selected_proxy {
-        let manager = adapter.call_method1("proxy_manager_for", (proxy,))?;
-        let python_pool = manager.call_method1("connection_from_url", (&input.url,))?;
+        let manager = adapter.call_method1(intern!(py, "proxy_manager_for"), (proxy,))?;
+        let python_pool =
+            manager.call_method1(intern!(py, "connection_from_url"), (&input.url,))?;
         if !record_visible_proxy_manager(
             py,
             adapter,
@@ -4394,17 +4927,31 @@ fn native_adapter_leaf(
         }
         python_pool
     } else {
-        let manager = adapter.getattr("poolmanager")?;
-        let python_pool = manager.call_method1("connection_from_url", (&input.url,))?;
-        if !record_visible_direct_manager(selection.identity, selection.lifecycle_epoch, &manager)?
-        {
-            return Err(PyRuntimeError::new_err(
-                "adapter pool state changed after native send commitment",
-            ));
+        let manager = adapter.getattr(intern!(py, "poolmanager"))?;
+        if let Some(pool) = routed_direct_pool(
+            selection.identity,
+            selection.lifecycle_epoch,
+            &manager,
+            &input.url,
+        )? {
+            pool
+        } else {
+            let python_pool =
+                manager.call_method1(intern!(py, "connection_from_url"), (&input.url,))?;
+            if !record_visible_direct_manager(
+                selection.identity,
+                selection.lifecycle_epoch,
+                &manager,
+            )? {
+                return Err(PyRuntimeError::new_err(
+                    "adapter pool state changed after native send commitment",
+                ));
+            }
+            record_direct_route(selection.identity, &manager, &input.url, &python_pool)?;
+            python_pool
         }
-        python_pool
     };
-    let retry_object = adapter.getattr("max_retries")?;
+    let retry_object = adapter.getattr(intern!(py, "max_retries"))?;
     let mut retry_state = RetryState::with_history(
         input.retry.policy.clone(),
         core_history(&input.retry.history),
@@ -4427,14 +4974,13 @@ fn native_adapter_leaf(
             .map_or(BodySource::Empty, BodySource::from);
         let timeout = input.timeout;
         let pool = Arc::clone(&pool);
-        let attempt = run_with_actions_and_signal_checker(
+        let attempt = run_exchange(
             py,
-            move |_actions| async move {
+            async move {
                 pool.send_async(method, &url, headers, header_names, body, timeout)
                     .await
             },
-            |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-            |py| py.check_signals(),
+            Start::Waits,
         )?;
         let response = match attempt {
             Ok(response) => response,
@@ -4634,23 +5180,23 @@ fn _adapter_facade_trial(
     }
     let request = args.get_item(0)?;
     let stream = kwargs
-        .get_item("stream")?
+        .get_item(intern!(py, "stream"))?
         .map(|value| value.extract::<bool>())
         .transpose()?
         .unwrap_or(false);
     let none = py.None();
     let default_verify = PyBool::new(py, true).to_owned().into_any();
     let timeout = kwargs
-        .get_item("timeout")?
+        .get_item(intern!(py, "timeout"))?
         .unwrap_or_else(|| none.bind(py).clone());
     let verify = kwargs
-        .get_item("verify")?
+        .get_item(intern!(py, "verify"))?
         .unwrap_or_else(|| default_verify.clone());
     let cert = kwargs
-        .get_item("cert")?
+        .get_item(intern!(py, "cert"))?
         .unwrap_or_else(|| none.bind(py).clone());
     let proxies = kwargs
-        .get_item("proxies")?
+        .get_item(intern!(py, "proxies"))?
         .unwrap_or_else(|| none.bind(py).clone());
     let empty_proxies = PyDict::new(py).into_any();
     let proxies = if proxies.is_truthy()? {
@@ -4674,7 +5220,7 @@ fn _adapter_facade_trial(
 
 #[pyfunction]
 fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     if !adapter
         .get_type()
         .as_any()
@@ -4682,7 +5228,7 @@ fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<
     {
         return Ok(0);
     }
-    let identity = adapter_id(py, adapter)?;
+    let identity = python_identity(py, adapter)?;
     reap_adapter_pools(py)?;
     let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     for _ in 0..MANAGER_PROOF_ATTEMPTS {
@@ -4779,7 +5325,7 @@ fn _adapter_close_trial(py: Python<'_>, adapter: &Bound<'_, PyAny>) -> PyResult<
 
 #[pyfunction]
 fn _adapter_pool_side_table_trial(py: Python<'_>) -> PyResult<usize> {
-    ensure_adapter_process()?;
+    ensure_adapter_process(py)?;
     let table = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
     let table = table
         .lock()
@@ -4809,36 +5355,37 @@ impl NativeAdapterRaw {
         self.decoded_offset = 0;
     }
 
-    fn read_wire(
+    fn read_frame(
         &mut self,
         py: Python<'_>,
-        amount: Option<usize>,
+        maximum: usize,
         suppress_incomplete: bool,
         allow_encoded_completion: bool,
-        fill_requested: bool,
-    ) -> PyResult<Vec<u8>> {
+    ) -> PyResult<Bytes> {
+        self.read_body(py, suppress_incomplete, async move |body| {
+            body.read_frame_async(maximum, allow_encoded_completion)
+                .await
+        })
+    }
+
+    /// Run one read, and return nothing once the body has ended.
+    fn read_body<T, R>(
+        &mut self,
+        py: Python<'_>,
+        suppress_incomplete: bool,
+        read: impl FnOnce(AdapterResponseBody) -> R,
+    ) -> PyResult<T>
+    where
+        T: Default + Send + 'static,
+        R: Future<Output = std::io::Result<(AdapterResponseBody, T)>> + Send + 'static,
+    {
         let Some(body) = self.body.take() else {
-            return Ok(Vec::new());
+            return Ok(T::default());
         };
         let body = body
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = run_with_actions_and_signal_checker(
-            py,
-            move |_actions| async move {
-                if fill_requested {
-                    body.read_async(amount, allow_encoded_completion).await
-                } else {
-                    body.read_frame_async(
-                        amount.expect("frame reads always have a maximum"),
-                        allow_encoded_completion,
-                    )
-                    .await
-                }
-            },
-            |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-            |py| py.check_signals(),
-        );
+        let result = run_exchange(py, read(body), Start::MayBeReady);
         match result {
             Ok(Ok((body, bytes))) => {
                 self.body = Some(Mutex::new(body));
@@ -4848,13 +5395,56 @@ impl NativeAdapterRaw {
                 if suppress_incomplete && self.suppresses_urllib3_126_incomplete(py, &error) =>
             {
                 self.finish_body_failure();
-                Ok(Vec::new())
+                Ok(T::default())
             }
             Ok(Err(error)) => Err(self.map_io_failure(py, error)),
             Err(signal) => {
                 self.finish_body_failure();
                 Err(signal)
             }
+        }
+    }
+
+    /// Read the rest of a body straight into the object that will hold it.
+    ///
+    /// Returns `None`, without reading, unless the peer declared a length that
+    /// is worth it and safe to reserve, and the bytes need no decoding.
+    fn read_whole(&mut self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        const WORTHWHILE: usize = 10 * 1024 + 1;
+        const RESERVABLE: usize = 4 * 1024 * 1024;
+        self.ensure_origin_thread()?;
+        if self.closed || self.decode_started || self.content_encoding.is_some() {
+            return Ok(None);
+        }
+        let declared = self.body.as_mut().and_then(|body| {
+            body.get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .declared_remaining()
+        });
+        let Some(length) = declared
+            .and_then(|length| usize::try_from(length).ok())
+            .filter(|length| (WORTHWHILE..=RESERVABLE).contains(length))
+        else {
+            return Ok(None);
+        };
+        let mut received = 0;
+        let mut truncated = None;
+        let whole = PyBytes::new_with(py, length, |space| {
+            while received < length {
+                let wanted = length - received;
+                let frame = self.read_frame(py, wanted, true, true)?;
+                if frame.is_empty() {
+                    truncated = Some(PyBytes::new(py, &space[..received]).unbind());
+                    return Err(PyRuntimeError::new_err("the body ended early"));
+                }
+                space[received..received + frame.len()].copy_from_slice(&frame);
+                received += frame.len();
+            }
+            Ok(())
+        });
+        match truncated {
+            Some(truncated) => Ok(Some(truncated.into_any())),
+            None => Ok(Some(whole?.into_any().unbind())),
         }
     }
 
@@ -5003,9 +5593,9 @@ impl NativeAdapterRaw {
                 _ => false,
             };
             let wire = if has_tail {
-                Vec::new()
+                Bytes::new()
             } else {
-                self.read_wire(py, Some(8192), false, false, false)?
+                self.read_frame(py, 8192, false, false)?
             };
             let read = wire.len();
             if read == 0 && !has_tail {
@@ -5056,7 +5646,15 @@ impl NativeAdapterRaw {
         amount: Option<usize>,
         decoder: &Bound<'_, PyAny>,
     ) -> PyResult<Vec<u8>> {
-        let wire = self.read_wire(py, amount, false, false, false)?;
+        let wire = match amount {
+            Some(amount) => self.read_frame(py, amount, false, false)?,
+            None => self
+                .read_body(py, false, async move |body| {
+                    body.read_async(None, false).await
+                })?
+                .concat()
+                .into(),
+        };
         let read = wire.len();
         if read == 0 {
             self.body = None;
@@ -5128,12 +5726,27 @@ impl NativeAdapterRaw {
             self.closed = true;
             return Ok(PyBytes::new(py, b"").into_any().unbind());
         }
-        let bytes = self.read_wire(py, amount, true, true, true)?;
-        if bytes.is_empty() {
+        if let Some(amount) = amount
+            && let Some(body) = self.body.as_mut()
+            && let Some(bytes) = body
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take_received(amount, true)
+        {
+            if let Err(signal) = signal_wins_ready_result(py) {
+                self.finish_body_failure();
+                return Err(signal);
+            }
+            return Ok(PyBytes::new(py, &bytes).into_any().unbind());
+        }
+        let frames = self.read_body(py, true, async move |body| {
+            body.read_async(amount, true).await
+        })?;
+        if frames.is_empty() {
             self.closed = true;
             self.body = None;
         }
-        Ok(PyBytes::new(py, &bytes).into_any().unbind())
+        joined_bytes(py, &frames)
     }
 }
 
@@ -5300,11 +5913,10 @@ impl NativeAdapterRaw {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.closed = true;
             self.decoder_eof = true;
-            let result = run_with_actions_and_signal_checker(
+            let result = run_exchange(
                 py,
-                move |_actions| async move { body.close_async().await },
-                |_py, action: AdapterSendAction| -> AdapterSendReply { match action {} },
-                |py| py.check_signals(),
+                async move { body.close_async().await },
+                Start::MayBeReady,
             )?;
             if let Err(error) = result {
                 return Err(map_typed_response_error(
@@ -5406,6 +6018,12 @@ impl NativeAdapterStream {
                 };
                 if raw.bind(py).try_borrow()?.closed {
                     return Ok(None);
+                }
+                if let Some(amount) = &amount
+                    && asks_for_whole_body(amount.bind(py), raw.bind(py))?
+                    && let Some(whole) = raw.bind(py).try_borrow_mut()?.read_whole(py)?
+                {
+                    return Ok(Some(whole));
                 }
                 let kwargs = PyDict::new(py);
                 kwargs.set_item("amt", amount)?;

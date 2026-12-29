@@ -5,6 +5,7 @@
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc;
+use std::task::Poll;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -185,4 +186,20 @@ fn an_abandoned_establishment_closes_its_socket() {
     let mut received = Vec::new();
     peer.read_to_end(&mut received)
         .expect("the abandoned connection must be closed");
+}
+
+#[test]
+fn polling_once_finishes_ready_work_and_leaves_pending_work_submittable() {
+    let driver = BlockingRuntimeDriver::process_local().unwrap();
+    let mut ready = Box::pin(async { 7 });
+    assert_eq!(driver.poll_once(ready.as_mut()), Poll::Ready(7));
+
+    // The timer registers with the reactor during the first poll. The task
+    // must still be woken after it moves to the runtime.
+    let mut pending = Box::pin(async {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        8
+    });
+    assert_eq!(driver.poll_once(pending.as_mut()), Poll::Pending);
+    assert_eq!(driver.submit(pending).unwrap().wait().unwrap(), 8);
 }

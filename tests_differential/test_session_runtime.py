@@ -149,15 +149,23 @@ def bounded_join(thread):
 def exact_interrupt(marker, ready, operation, release):
     previous = signal.getsignal(signal.SIGINT)
     armed = threading.Event()
+    delivered = threading.Event()
     def raise_marker(signum, frame):
-        raise marker
+        if not delivered.is_set():
+            delivered.set()
+            raise marker
     def interrupt():
         assert ready.wait(2)
         assert armed.wait(2)
-        if hasattr(signal, "pthread_kill"):
-            signal.pthread_kill(entry_thread, signal.SIGINT)
-        else:
-            os.kill(os.getpid(), signal.SIGINT)
+        # A signal that lands just before the operation enters its system call
+        # does not wake that call, so repeat it until the handler has run.
+        for _ in range(100):
+            if hasattr(signal, "pthread_kill"):
+                signal.pthread_kill(entry_thread, signal.SIGINT)
+            else:
+                os.kill(os.getpid(), signal.SIGINT)
+            if delivered.wait(0.01):
+                break
     signal.signal(signal.SIGINT, raise_marker)
     interrupter = threading.Thread(target=interrupt)
     interrupter.start()

@@ -133,7 +133,7 @@ Version [1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v
 Median ratios summarize the 16 per-workload median ratios across five pairs.
 Peaks are the highest single-report observations, not typical performance; the maximum ratio and peak requests/s can come from different observations.
 Gains vary by workload; unstable oracle controls leave statistical uncertainty.
-These figures are for the native Rust clients. Called from Python, 1.1.0 is still slower than original Requests: about half its throughput in one local run.
+These figures are for the native Rust clients. Called from Python, 1.1.0 is still slower than original Requests: about half its throughput in one local run. The unreleased source on `main` changes that: in a local run it reached 1.1 to 1.5 times the throughput of original Requests on reused connections, and 0.94 to 1.09 times for one-off requests.
 See the [methodology](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) and [exact-source evidence](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibility and development

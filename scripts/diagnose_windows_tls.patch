@@ -1,8 +1,8 @@
 diff --git a/crates/requests/src/transport/mod.rs b/crates/requests/src/transport/mod.rs
-index be7583b..1a1ce93 100644
+index 3f0df50..0e1131e 100644
 --- a/crates/requests/src/transport/mod.rs
 +++ b/crates/requests/src/transport/mod.rs
-@@ -44,6 +44,131 @@ use crate::{BodySource, ContentCodecs, Error, Proxy, Request, Result, Timeout, T
+@@ -49,6 +49,131 @@ use crate::{BodySource, ContentCodecs, Error, Proxy, Request, Result, Timeout, T
 
  pub(crate) const DEFAULT_MAX_IDLE_PER_HOST: usize = 10;
 
@@ -134,16 +134,20 @@ index be7583b..1a1ce93 100644
  pub(crate) struct Transport {
      pool: Arc<Mutex<Pool>>,
      #[cfg(test)]
-@@ -1684,6 +1809,8 @@ impl Transport {
+@@ -2028,6 +2153,12 @@ impl Establishment {
                          .map(|reservation| reservation.checkpoint(SessionPhase::ConnectBlocked)),
                  )
                  .await?;
-+            let diagnostic_connection = stream.local_addr().ok().zip(stream.peer_addr().ok());
++            let diagnostic_connection = shutdown
++                .stream
++                .local_addr()
++                .ok()
++                .zip(shutdown.stream.peer_addr().ok());
 +            diagnostic_event("client_tcp_connected", diagnostic_connection, 0, "complete");
-             let stream = stream
-                 .into_std()
-                 .map_err(|error| Error::connect(target, error))?;
-@@ -1710,7 +1837,15 @@ impl Transport {
+             let driver = ConnectionDriver::with_shutdown(Some(shutdown));
+             #[cfg(test)]
+             let driver =
+@@ -2046,7 +2177,15 @@ impl Establishment {
                  Some(loaded_tls) => {
                      #[cfg(test)]
                      self.establishment_checkpoint(EstablishmentStage::Tls).await;
@@ -160,13 +164,14 @@ index be7583b..1a1ce93 100644
                      #[cfg(test)]
                      self.establishment_checkpoint(EstablishmentStage::Http1)
                          .await;
-@@ -1780,6 +1915,18 @@ where
+@@ -2131,6 +2270,19 @@ where
      IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
  {
      let observation = ResponseHeadObservation::default();
 +    let diagnostic_connection = driver
 +        .shutdown
 +        .as_ref()
++        .map(|socket| &socket.stream)
 +        .and_then(|socket| socket.local_addr().ok().zip(socket.peer_addr().ok()));
 +    diagnostic_event("client_http1_start", diagnostic_connection, 0, "enter");
 +    // Below ResponseHeadIo: these are actual TLS/plaintext write/flush calls,

@@ -4,7 +4,7 @@
 //! A response can, for example, have an exhausted uncached body while the
 //! disposition has already become dirty.
 
-use std::future::{Future, poll_fn};
+use std::future::poll_fn;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -21,7 +21,9 @@ use http::{HeaderMap, StatusCode, Version};
 use hyper::body::{Body, Incoming};
 
 use crate::transport::decode::{ContentEncoding, DecodedBody};
-use crate::transport::{DeadlineSource, TransportLease, TransportResponse, select_deadline_source};
+use crate::transport::{
+    Deadline, DeadlineSource, TransportLease, TransportResponse, select_deadline_source,
+};
 use crate::{ContentCodecs, Error, Result};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -158,7 +160,7 @@ impl Response {
             read_timeout: self.read_timeout.take(),
             read_deadline: None,
             total_timeout: self.total_timeout.take(),
-            total_deadline: self.total_deadline.take().map(BodyDeadline::new),
+            total_deadline: self.total_deadline.take().map(Deadline::new),
             chunked,
             expected_content_length,
             declared_completion_length,
@@ -275,9 +277,9 @@ pub struct ResponseBody {
     source: Option<ResponseBodySource>,
     driver: Option<ResponseBodyDriver>,
     read_timeout: Option<Duration>,
-    read_deadline: Option<BodyDeadline>,
+    read_deadline: Option<Deadline>,
     total_timeout: Option<Duration>,
-    total_deadline: Option<BodyDeadline>,
+    total_deadline: Option<Deadline>,
     chunked: bool,
     expected_content_length: Option<u64>,
     declared_completion_length: Option<u64>,
@@ -290,30 +292,17 @@ pub struct ResponseBody {
     probe: Option<TestResponseBodyProbe>,
 }
 
-struct BodyDeadline {
-    at: Instant,
-    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
-}
-
-impl BodyDeadline {
-    fn new(at: Instant) -> Self {
-        Self { at, sleep: None }
-    }
-
-    fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
-        let sleep = self.sleep.get_or_insert_with(|| {
-            Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
-                self.at,
-            )))
-        });
-        sleep.as_mut().poll(context)
-    }
-}
-
 impl ResponseBody {
     #[doc(hidden)]
     pub fn is_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// How many bytes the peer declared but this body has not returned.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn declared_remaining(&self) -> Option<u64> {
+        self.declared_completion_length?
+            .checked_sub(self.received_body_bytes)
     }
 
     #[doc(hidden)]
@@ -380,7 +369,7 @@ impl ResponseBody {
             .into_iter()
             .flatten()
         {
-            deadline.sleep = None;
+            deadline.disarm();
         }
     }
 
@@ -431,6 +420,38 @@ impl ResponseBody {
                 }
                 Poll::Ready(None) => return (Poll::Ready(None), false),
                 Poll::Pending => return (Poll::Pending, false),
+            }
+        }
+    }
+
+    /// Account for what the source produced and hand it on.
+    fn deliver(&mut self, item: Option<Result<Bytes>>) -> Poll<Option<Result<Bytes>>> {
+        match item {
+            Some(Ok(bytes)) => {
+                self.received_body_bytes = self
+                    .received_body_bytes
+                    .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+                self.remainder_wait = self.expected_content_length.and_then(|declared| {
+                    ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
+                });
+                drop(self.read_deadline.take());
+                self.disposition.apply(ResponseEvent::Partial);
+                Poll::Ready(Some(Ok(bytes)))
+            }
+            Some(Err(error)) => {
+                let event = if error.kind() == crate::ErrorKind::ChunkedEncoding {
+                    ResponseEvent::ProtocolError
+                } else if error.kind() == crate::ErrorKind::ContentDecoding {
+                    ResponseEvent::DecodeError
+                } else {
+                    ResponseEvent::ReadError
+                };
+                self.finish_error(event, error)
+            }
+            None => {
+                self.remainder_wait = None;
+                self.finish_now(ResponseEvent::CleanEof);
+                Poll::Ready(None)
             }
         }
     }
@@ -519,32 +540,7 @@ impl Stream for ResponseBody {
 
         let (source_poll, wire_progress) = self.poll_source(context);
         match source_poll {
-            Poll::Ready(Some(Ok(bytes))) => {
-                self.received_body_bytes = self
-                    .received_body_bytes
-                    .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-                self.remainder_wait = self.expected_content_length.and_then(|declared| {
-                    ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
-                });
-                drop(self.read_deadline.take());
-                self.disposition.apply(ResponseEvent::Partial);
-                return Poll::Ready(Some(Ok(bytes)));
-            }
-            Poll::Ready(Some(Err(error))) => {
-                let event = if error.kind() == crate::ErrorKind::ChunkedEncoding {
-                    ResponseEvent::ProtocolError
-                } else if error.kind() == crate::ErrorKind::ContentDecoding {
-                    ResponseEvent::DecodeError
-                } else {
-                    ResponseEvent::ReadError
-                };
-                return self.finish_error(event, error);
-            }
-            Poll::Ready(None) => {
-                self.remainder_wait = None;
-                self.finish_now(ResponseEvent::CleanEof);
-                return Poll::Ready(None);
-            }
+            Poll::Ready(item) => return self.deliver(item),
             Poll::Pending => {
                 self.remainder_wait = self.expected_content_length.and_then(|declared| {
                     ResponseRemainderWaitEntered::checked(declared, self.received_body_bytes)
@@ -565,7 +561,7 @@ impl Stream for ResponseBody {
             && let Some(timeout) = self.read_timeout
             && let Some(at) = Instant::now().checked_add(timeout)
         {
-            self.read_deadline = Some(BodyDeadline::new(at));
+            self.read_deadline = Some(Deadline::new(at));
         }
 
         if let Some(error) = self.poll_timeout(context) {
@@ -575,7 +571,12 @@ impl Stream for ResponseBody {
         if let Some(driver) = self.driver.as_mut() {
             match driver.poll_result(context) {
                 Poll::Ready(Err(error)) => {
-                    return self.finish_error(ResponseEvent::ReadError, error);
+                    // The connection can fail just after it handed over data,
+                    // such as when bytes nobody asked for follow a response.
+                    return match self.poll_source(context).0 {
+                        Poll::Ready(item) => self.deliver(item),
+                        Poll::Pending => self.finish_error(ResponseEvent::ReadError, error),
+                    };
                 }
                 Poll::Ready(Ok(())) => {
                     context.waker().wake_by_ref();

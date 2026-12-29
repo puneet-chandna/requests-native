@@ -11,9 +11,66 @@ use crate::{Error, Proxy, Result};
 
 const MAX_RESPONSE_HEAD: usize = 16 * 1024;
 
+/// A connected socket, before any proxy or origin TLS.
+pub(super) enum NetStream {
+    Runtime(TcpStream),
+    #[cfg(all(unix, feature = "blocking"))]
+    Caller(super::drive::CallerStream),
+}
+
+impl AsyncRead for NetStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Runtime(stream) => Pin::new(stream).poll_read(context, buffer),
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Caller(stream) => Pin::new(stream).poll_read(context, buffer),
+        }
+    }
+}
+
+impl AsyncWrite for NetStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        match &mut *self {
+            Self::Runtime(stream) => Pin::new(stream).poll_write(context, buffer),
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Caller(stream) => Pin::new(stream).poll_write(context, buffer),
+        }
+    }
+
+    fn poll_flush(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Runtime(stream) => Pin::new(stream).poll_flush(context),
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Caller(stream) => Pin::new(stream).poll_flush(context),
+        }
+    }
+
+    fn poll_shutdown(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        match &mut *self {
+            Self::Runtime(stream) => Pin::new(stream).poll_shutdown(context),
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Caller(stream) => Pin::new(stream).poll_shutdown(context),
+        }
+    }
+}
+
 pub(super) enum ProxyStream {
-    Plain(TcpStream),
-    Tls(Box<tokio_rustls::client::TlsStream<TcpStream>>),
+    Plain(NetStream),
+    Tls(Box<tokio_rustls::client::TlsStream<NetStream>>),
 }
 
 impl AsyncRead for ProxyStream {
@@ -104,7 +161,7 @@ pub(super) fn authorization(proxy: &Proxy) -> Result<Option<HeaderValue>> {
 
 pub(super) async fn establish(
     proxy: &Proxy,
-    stream: TcpStream,
+    stream: NetStream,
     proxy_tls: Option<LoadedTls>,
     target_host: &str,
     target_port: u16,

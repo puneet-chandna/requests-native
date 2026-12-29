@@ -269,6 +269,16 @@ impl IdleConnection {
         }
     }
 
+    /// Let a connection no task was watching notice what happened while it was
+    /// idle. Returns whether it can still be used.
+    pub(super) fn settle_idle_exchange(&mut self) -> bool {
+        match &mut self.inner {
+            IdleConnectionInner::Network { driver, .. } => driver.settle_idle_exchange(),
+            #[cfg(test)]
+            IdleConnectionInner::Controlled(_) => true,
+        }
+    }
+
     pub(super) fn peer_is_open(&self) -> bool {
         match &self.inner {
             IdleConnectionInner::Network { driver, .. } => driver.peer_is_open(),
@@ -444,6 +454,12 @@ impl ConnectionLease {
         self.connection
             .as_ref()
             .is_some_and(IdleConnection::is_live)
+    }
+
+    pub(super) fn settle_idle_exchange(&mut self) -> bool {
+        self.connection
+            .as_mut()
+            .is_some_and(IdleConnection::settle_idle_exchange)
     }
 
     pub(super) fn peer_is_open(&self) -> bool {

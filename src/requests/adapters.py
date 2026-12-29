@@ -79,6 +79,7 @@ if typing.TYPE_CHECKING:
     from . import _types as _t
     from .models import PreparedRequest
 
+from ._rust_public import admit_sender as _public_facade_admit_sender
 from ._rust_public import close_owner as _close_public_facade_owner
 from ._rust_public import dispatch as _public_facade_dispatch
 from ._rust_public import owner_access as _public_facade_owner_access
@@ -803,10 +804,11 @@ def _drop_rust_adapter_trial(identity: int) -> None:
 def _trial_http_adapter_init(self: HTTPAdapter, *args: Any, **kwargs: Any) -> None:
     with _suspend_public_facade_dispatch():
         _HTTP_ADAPTER_COMPAT_INIT(self, *args, **kwargs)
+    # The first send registers the adapter with the native transport. A session
+    # builds two adapters and usually needs one of them.
     result = _public_facade_dispatch("adapter", self, "construct", args, kwargs)
     if result is not NotImplemented:
         return result
-    _register_rust_adapter_trial(self)
 
 
 def _register_rust_adapter_trial(self: HTTPAdapter) -> None:
@@ -863,6 +865,7 @@ def _trial_http_adapter_send(
     cert: _t.CertType = None,
     proxies: dict[str, str] | None = None,
 ) -> Response:
+    _public_facade_admit_sender(self)
     with _public_facade_owner_access(self) as allowed:
         if allowed:
             result = _public_facade_dispatch(

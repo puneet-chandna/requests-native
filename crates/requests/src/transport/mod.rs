@@ -1,5 +1,7 @@
 mod connect;
 pub(crate) mod decode;
+#[cfg(all(unix, feature = "blocking"))]
+pub(crate) mod drive;
 #[cfg(test)]
 mod establishment_tests;
 mod pool;
@@ -81,6 +83,12 @@ pub(super) trait Connector: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<tokio::net::TcpStream>> + Send>> {
         self.connect(host, port, target)
     }
+
+    /// Whether this is an ordinary dial, which the calling thread may make.
+    #[cfg(all(unix, feature = "blocking"))]
+    fn dials_directly(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -151,6 +159,11 @@ impl Connector for DirectConnector {
             result
         })
     }
+
+    #[cfg(all(unix, feature = "blocking"))]
+    fn dials_directly(&self) -> bool {
+        self.session_runtime.is_none()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,9 +200,49 @@ fn deadline_for(
 async fn wait_for_deadline(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => {
-            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+            let mut deadline = Deadline::new(deadline);
+            std::future::poll_fn(|context| deadline.poll(context)).await;
         }
         None => std::future::pending().await,
+    }
+}
+
+/// A point in time an exchange may wait for.
+///
+/// A thread that drives its own exchange bounds its socket waits by the
+/// deadline. Any other caller arms a timer on its runtime.
+pub(crate) struct Deadline {
+    pub(crate) at: Instant,
+    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Deadline {
+    pub(crate) fn new(at: Instant) -> Self {
+        Self { at, sleep: None }
+    }
+
+    pub(crate) fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        #[cfg(all(unix, feature = "blocking"))]
+        if let Some(poll) = drive::poll_deadline(self.at) {
+            return poll;
+        }
+        self.sleep
+            .get_or_insert_with(|| {
+                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
+                    self.at,
+                )))
+            })
+            .as_mut()
+            .poll(context)
+    }
+
+    /// Drop the armed timer but keep the deadline.
+    ///
+    /// A timer belongs to the runtime that first polled it, and a response body
+    /// can move to another thread between reads.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn disarm(&mut self) {
+        self.sleep = None;
     }
 }
 
@@ -205,7 +258,7 @@ enum ExchangeEvent {
     ResponseHeadGate,
     Response(std::result::Result<http::Response<Incoming>, hyper::Error>),
     UploadComplete(Instant),
-    Driver(std::result::Result<Result<()>, tokio::task::JoinError>),
+    Driver(Result<()>),
 }
 
 #[derive(Clone, Copy)]
@@ -323,6 +376,10 @@ impl ActiveExchangeGuard {
 /// this long; the probe before the wait already covered the immediate case.
 const PEER_RECHECK_INTERVAL: Duration = Duration::from_millis(1);
 
+/// How long an answered request may go without sending anything before the rest
+/// of it is given up. A peer that keeps reading makes progress far sooner.
+const STALLED_UPLOAD: Duration = Duration::from_secs(1);
+
 const MAX_RESPONSE_HEAD_BYTES: usize = 8192 + 4096 * 100;
 const MAX_RESPONSE_HEADERS: usize = 100;
 
@@ -336,6 +393,81 @@ struct ResponseHeadObservation {
     state: Arc<Mutex<ResponseHeadState>>,
     generation: Arc<AtomicU64>,
     rewrite_request_head: Arc<AtomicBool>,
+    writes: Arc<RequestWrites>,
+}
+
+/// How far the bytes of a request got on their way to the peer.
+///
+/// hyper considers a request sent once it handed over the last byte, which is
+/// long before the peer took it when the peer reads slowly.
+#[derive(Default)]
+struct RequestWrites {
+    /// Whether bytes are waiting for the peer to take earlier ones.
+    blocked: AtomicBool,
+    progress: Mutex<WriteProgress>,
+}
+
+#[derive(Default)]
+struct WriteProgress {
+    advanced_at: Option<Instant>,
+    waker: Option<Waker>,
+}
+
+impl RequestWrites {
+    fn progress(&self) -> std::sync::MutexGuard<'_, WriteProgress> {
+        self.progress
+            .lock()
+            .expect("request write progress lock poisoned")
+    }
+
+    fn is_blocked(&self) -> bool {
+        self.blocked.load(Ordering::Acquire)
+    }
+
+    fn advanced_at(&self) -> Option<Instant> {
+        self.progress().advanced_at
+    }
+
+    fn note_write<T>(&self, poll: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+        match &poll {
+            Poll::Pending => self.blocked.store(true, Ordering::Release),
+            Poll::Ready(Ok(_)) => self.progress().advanced_at = Some(Instant::now()),
+            Poll::Ready(Err(_)) => {}
+        }
+        poll
+    }
+
+    fn note_flush(&self, poll: Poll<io::Result<()>>) -> Poll<io::Result<()>> {
+        match &poll {
+            Poll::Pending => self.blocked.store(true, Ordering::Release),
+            Poll::Ready(Ok(())) if self.is_blocked() => {
+                self.blocked.store(false, Ordering::Release);
+                let waker = {
+                    let mut progress = self.progress();
+                    progress.advanced_at = Some(Instant::now());
+                    progress.waker.take()
+                };
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+            }
+            Poll::Ready(_) => {}
+        }
+        poll
+    }
+
+    /// Whether everything handed over so far was sent, or a later wake.
+    fn poll_sent(&self, context: &mut Context<'_>) -> Poll<()> {
+        if self.is_blocked() {
+            self.progress().waker = Some(context.waker().clone());
+        }
+        // The last bytes may have left while the waker was stored.
+        if self.is_blocked() {
+            Poll::Pending
+        } else {
+            Poll::Ready(())
+        }
+    }
 }
 
 impl Clone for ResponseHeadObservation {
@@ -344,6 +476,7 @@ impl Clone for ResponseHeadObservation {
             state: Arc::clone(&self.state),
             generation: Arc::clone(&self.generation),
             rewrite_request_head: Arc::clone(&self.rewrite_request_head),
+            writes: Arc::clone(&self.writes),
         }
     }
 }
@@ -394,6 +527,7 @@ impl ResponseHeadObservation {
                     .collect()
             }),
         };
+        self.writes.progress().advanced_at = None;
         self.generation.store(generation, Ordering::Release);
     }
 
@@ -783,9 +917,9 @@ impl<IO> ResponseHeadIo<IO> {
         IO: AsyncWrite + Unpin,
     {
         while self.outgoing_offset < self.outgoing.len() {
-            match Pin::new(&mut self.inner)
-                .poll_write(context, &self.outgoing[self.outgoing_offset..])
-            {
+            let written = Pin::new(&mut self.inner)
+                .poll_write(context, &self.outgoing[self.outgoing_offset..]);
+            match self.observation.writes.note_write(written) {
                 Poll::Ready(Ok(0)) => {
                     return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
                 }
@@ -802,6 +936,20 @@ impl<IO> ResponseHeadIo<IO> {
         self.outgoing_offset = 0;
         Poll::Ready(Ok(()))
     }
+
+    /// Prepare for the head of the next request.
+    ///
+    /// Bytes of the previous request that are still here were promised to the
+    /// peer, so they have to be sent first.
+    fn begin_generation(&mut self) {
+        let generation = self.observation.generation();
+        if generation != self.generation && self.outgoing_offset == self.outgoing.len() {
+            self.outgoing = Vec::new();
+            self.outgoing_offset = 0;
+            self.outgoing_head_complete = false;
+            self.generation = generation;
+        }
+    }
 }
 
 impl<IO: AsyncRead + Unpin> AsyncRead for ResponseHeadIo<IO> {
@@ -811,14 +959,7 @@ impl<IO: AsyncRead + Unpin> AsyncRead for ResponseHeadIo<IO> {
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        let generation = this.observation.generation();
-        if generation != this.generation {
-            debug_assert_eq!(this.outgoing_offset, this.outgoing.len());
-            this.outgoing = Vec::new();
-            this.outgoing_offset = 0;
-            this.outgoing_head_complete = false;
-            this.generation = generation;
-        }
+        this.begin_generation();
         if !this.injected.is_empty() {
             this.fill_injected(buffer);
             return Poll::Ready(Ok(()));
@@ -877,29 +1018,20 @@ impl<IO: AsyncWrite + Unpin> AsyncWrite for ResponseHeadIo<IO> {
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        let generation = this.observation.generation();
-        if generation != this.generation {
-            this.outgoing = Vec::new();
-            this.outgoing_offset = 0;
-            this.outgoing_head_complete = false;
-            this.generation = generation;
-        }
-        if !this.observation.needs_request_head_rewrite() {
-            // Without requested Python header spellings the head rewrite is a
-            // no-op, so outgoing bytes need no staging: hyper's own write path
-            // already orders head before body.
-            debug_assert_eq!(this.outgoing_offset, this.outgoing.len());
-            return Pin::new(&mut this.inner).poll_write(context, buffer);
-        }
+        this.begin_generation();
         if this.outgoing_offset < this.outgoing.len() {
             match this.poll_drain_outgoing(context) {
-                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Ok(())) => this.begin_generation(),
                 Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending => return Poll::Pending,
             }
         }
-        if this.outgoing_head_complete {
-            return Pin::new(&mut this.inner).poll_write(context, buffer);
+        // Without requested Python header spellings the head rewrite is a no-op,
+        // so outgoing bytes need no staging: hyper's own write path already
+        // orders head before body.
+        if this.outgoing_head_complete || !this.observation.needs_request_head_rewrite() {
+            let written = Pin::new(&mut this.inner).poll_write(context, buffer);
+            return this.observation.writes.note_write(written);
         }
         this.outgoing.extend_from_slice(buffer);
         if this.outgoing.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -913,7 +1045,10 @@ impl<IO: AsyncWrite + Unpin> AsyncWrite for ResponseHeadIo<IO> {
     fn poll_flush(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         match this.poll_drain_outgoing(context) {
-            Poll::Ready(Ok(())) => Pin::new(&mut this.inner).poll_flush(context),
+            Poll::Ready(Ok(())) => {
+                let flushed = Pin::new(&mut this.inner).poll_flush(context);
+                this.observation.writes.note_flush(flushed)
+            }
             result => result,
         }
     }
@@ -927,9 +1062,60 @@ impl<IO: AsyncWrite + Unpin> AsyncWrite for ResponseHeadIo<IO> {
     }
 }
 
+/// A connected socket, shared by the connection that uses it and the lease that
+/// may have to shut it down.
+pub(crate) struct ConnectedSocket {
+    stream: std::net::TcpStream,
+    /// Mirrors the mode of the socket, which both owners rely on.
+    blocking: AtomicBool,
+    /// Whether the peer stopped taking bytes while its answer was still wanted.
+    write_failed: AtomicBool,
+    /// The process that connected it. A forked child shares the connection but
+    /// must not end it for its parent.
+    process_id: u32,
+}
+
+impl ConnectedSocket {
+    /// Share a socket that is in non-blocking mode.
+    fn new(stream: std::net::TcpStream) -> Arc<Self> {
+        Arc::new(Self {
+            stream,
+            blocking: AtomicBool::new(false),
+            write_failed: AtomicBool::new(false),
+            process_id: std::process::id(),
+        })
+    }
+
+    fn set_blocking(&self, blocking: bool) -> io::Result<()> {
+        if self.blocking.load(Ordering::Relaxed) != blocking {
+            self.stream.set_nonblocking(!blocking)?;
+            self.blocking.store(blocking, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+enum ConnectionTask {
+    Spawned(JoinHandle<Result<()>>),
+    /// Runs only while an exchange polls it.
+    #[cfg(all(unix, feature = "blocking"))]
+    Exchange(Mutex<Pin<Box<dyn Future<Output = Result<()>> + Send>>>),
+}
+
+impl ConnectionTask {
+    fn is_finished(&self) -> bool {
+        match self {
+            Self::Spawned(task) => task.is_finished(),
+            // Whoever polls it to the end also removes it.
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Exchange(_) => false,
+        }
+    }
+}
+
 pub(crate) struct ConnectionDriver {
-    task: Option<JoinHandle<Result<()>>>,
-    shutdown: Option<std::net::TcpStream>,
+    task: Option<ConnectionTask>,
+    shutdown: Option<Arc<ConnectedSocket>>,
     response_head: Option<ResponseHeadObservation>,
     #[cfg(test)]
     shutdown_observer: Option<Arc<dyn EstablishmentControl>>,
@@ -941,12 +1127,12 @@ impl ConnectionDriver {
         task: impl Future<Output = Result<()>> + Send + 'static,
         shutdown: Option<std::net::TcpStream>,
     ) -> Self {
-        let mut driver = Self::with_shutdown(shutdown);
+        let mut driver = Self::with_shutdown(shutdown.map(ConnectedSocket::new));
         driver.start(task);
         driver
     }
 
-    fn with_shutdown(shutdown: Option<std::net::TcpStream>) -> Self {
+    fn with_shutdown(shutdown: Option<Arc<ConnectedSocket>>) -> Self {
         Self {
             task: None,
             shutdown,
@@ -971,10 +1157,43 @@ impl ConnectionDriver {
         task: impl Future<Output = Result<()>> + Send + 'static,
     ) {
         debug_assert!(self.task.is_none());
-        self.task = Some(match owner {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() {
+            self.task = Some(ConnectionTask::Exchange(Mutex::new(Box::pin(task))));
+            return;
+        }
+        self.task = Some(ConnectionTask::Spawned(match owner {
             Some(handle) => handle.spawn(task),
             None => tokio::spawn(task),
-        });
+        }));
+    }
+
+    /// Whether the connection makes progress only while an exchange polls it.
+    fn runs_in_exchange(&self) -> bool {
+        #[cfg(all(unix, feature = "blocking"))]
+        if let Some(ConnectionTask::Exchange(_)) = &self.task {
+            return true;
+        }
+        false
+    }
+
+    /// Drive or observe the connection, and settle its result.
+    fn poll_task(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
+        let result = match &mut self.task {
+            None => return Poll::Pending,
+            Some(ConnectionTask::Spawned(task)) => std::task::ready!(Pin::new(task).poll(context))
+                .unwrap_or_else(|error| Err(Error::connection(error))),
+            #[cfg(all(unix, feature = "blocking"))]
+            Some(ConnectionTask::Exchange(task)) => std::task::ready!(
+                task.get_mut()
+                    .expect("connection task lock is never held")
+                    .as_mut()
+                    .poll(context)
+            ),
+        };
+        self.task.take();
+        self.shutdown.take();
+        Poll::Ready(result)
     }
 
     fn observe_response_head(&mut self, observation: ResponseHeadObservation) {
@@ -985,6 +1204,71 @@ impl ConnectionDriver {
         if let Some(observation) = &self.response_head {
             observation.begin(python_header_names);
         }
+    }
+
+    fn writes(&self) -> Option<&Arc<RequestWrites>> {
+        self.response_head
+            .as_ref()
+            .map(|observation| &observation.writes)
+    }
+
+    /// Whether bytes of an earlier request are still waiting to be sent.
+    fn has_unsent_bytes(&self) -> bool {
+        self.writes().is_some_and(|writes| writes.is_blocked())
+    }
+
+    fn write_failed(&self) -> bool {
+        self.shutdown
+            .as_ref()
+            .is_some_and(|socket| socket.write_failed.load(Ordering::Relaxed))
+    }
+
+    /// Send what is left of an answered request.
+    ///
+    /// A peer may answer before it read the whole request. Requests sends all
+    /// of it regardless, and the connection cannot carry another request until
+    /// then. Returns whether nothing is left. A peer that takes nothing for
+    /// `STALLED_UPLOAD` ends the wait, and so does `deadline`.
+    async fn finish_sending(
+        &mut self,
+        body: Option<&BodyProgress>,
+        deadline: Option<Instant>,
+    ) -> bool {
+        let is_sent = |driver: &Self| {
+            !driver.has_unsent_bytes() && body.is_none_or(|body| body.completed_at().is_some())
+        };
+        if is_sent(self) {
+            return true;
+        }
+        let Some(writes) = self.writes().map(Arc::clone) else {
+            return true;
+        };
+        let started = Instant::now();
+        let limit = || {
+            let active_at = writes.advanced_at().map_or(started, |at| at.max(started));
+            let stalled = active_at + STALLED_UPLOAD;
+            deadline.map_or(stalled, |deadline| stalled.min(deadline))
+        };
+        let mut wait = Deadline::new(limit());
+        std::future::poll_fn(|context| {
+            if self.poll_task(context).is_ready() || self.write_failed() {
+                return Poll::Ready(false);
+            }
+            let sent = writes.poll_sent(context).is_ready();
+            let complete = body.is_none_or(|body| body.poll_complete(context).is_ready());
+            if sent && complete {
+                return Poll::Ready(true);
+            }
+            while wait.poll(context).is_ready() {
+                let extended = limit();
+                if extended <= wait.at {
+                    return Poll::Ready(false);
+                }
+                wait = Deadline::new(extended);
+            }
+            Poll::Pending
+        })
+        .await
     }
 
     fn conflicting_content_length(&self) -> Option<String> {
@@ -1014,12 +1298,33 @@ impl ConnectionDriver {
         self.task.as_ref().is_some_and(|task| !task.is_finished())
     }
 
+    fn settle_idle_exchange(&mut self) -> bool {
+        if !self.runs_in_exchange() {
+            return true;
+        }
+        let mut context = Context::from_waker(Waker::noop());
+        #[cfg(all(unix, feature = "blocking"))]
+        let settled = drive::thoroughly(|| self.poll_task(&mut context));
+        #[cfg(not(all(unix, feature = "blocking")))]
+        let settled = self.poll_task(&mut context);
+        settled.is_pending()
+    }
+
     pub(crate) fn peer_is_open(&self) -> bool {
-        let Some(stream) = &self.shutdown else {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() && self.runs_in_exchange() {
+            // `settle_idle_exchange` just read from the socket, which answers
+            // this and also covers anything TLS still had buffered.
+            return true;
+        }
+        let Some(socket) = &self.shutdown else {
             return false;
         };
+        if socket.set_blocking(false).is_err() {
+            return false;
+        }
         let mut byte = [0_u8; 1];
-        match stream.peek(&mut byte) {
+        match socket.stream.peek(&mut byte) {
             Ok(0) => false,
             Ok(_) => true,
             Err(error)
@@ -1031,22 +1336,6 @@ impl ConnectionDriver {
                 true
             }
             Err(_) => false,
-        }
-    }
-
-    pub(crate) fn task_mut(&mut self) -> Option<&mut JoinHandle<Result<()>>> {
-        self.task.as_mut()
-    }
-
-    pub(crate) fn finish(
-        &mut self,
-        result: std::result::Result<Result<()>, tokio::task::JoinError>,
-    ) -> Result<()> {
-        self.task.take();
-        self.shutdown.take();
-        match result {
-            Ok(result) => result,
-            Err(error) => Err(Error::connection(error)),
         }
     }
 
@@ -1069,21 +1358,25 @@ impl ConnectionDriver {
     }
 
     fn shutdown_socket_once(&mut self) {
-        if let Some(stream) = self.shutdown.take() {
+        if let Some(socket) = self.shutdown.take() {
             #[cfg(test)]
             if let Some(observer) = &self.shutdown_observer {
                 observer.raw_shutdown_taken();
             }
-            let _ = stream.shutdown(Shutdown::Both);
+            if socket.process_id == std::process::id() {
+                let _ = socket.stream.shutdown(Shutdown::Both);
+            }
         }
     }
 
     fn take_and_abort_task_once(&mut self) -> Option<JoinHandle<Result<()>>> {
-        if let Some(task) = self.task.take() {
-            task.abort();
-            Some(task)
-        } else {
-            None
+        match self.task.take()? {
+            ConnectionTask::Spawned(task) => {
+                task.abort();
+                Some(task)
+            }
+            #[cfg(all(unix, feature = "blocking"))]
+            ConnectionTask::Exchange(_) => None,
         }
     }
 }
@@ -1113,14 +1406,7 @@ impl TransportLease {
     }
 
     pub(crate) fn poll_result(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
-        let driver = self.driver_mut();
-        let Some(task) = driver.task_mut() else {
-            return Poll::Pending;
-        };
-        match Pin::new(task).poll(context) {
-            Poll::Ready(result) => Poll::Ready(driver.finish(result)),
-            Poll::Pending => Poll::Pending,
-        }
+        self.driver_mut().poll_task(context)
     }
 
     pub(crate) async fn abort_and_wait(mut self) -> Result<()> {
@@ -1416,7 +1702,9 @@ impl Transport {
         let mut lease = self
             .acquire_connection(key, diagnostic_authority, establishment_deadlines)
             .await?;
-        let track_body_completion = read_timeout.is_some() || total_timeout.is_some();
+        let track_body_completion = read_timeout.is_some()
+            || total_timeout.is_some()
+            || matches!(request.body, BodySource::Stream(_));
         let upload_correlation = self
             .session_runtime
             .as_ref()
@@ -1430,6 +1718,10 @@ impl Transport {
             self.session_runtime.clone(),
             upload_identity,
         )?;
+        #[cfg(all(unix, feature = "blocking"))]
+        let upload = body_completion
+            .as_ref()
+            .map(|completion| Arc::clone(&completion.progress));
         let response = {
             let exchange_started = Instant::now();
             let upload_completed_at = body_completion
@@ -1487,12 +1779,7 @@ impl Transport {
                 let event = {
                     let deadline_wait = wait_for_deadline(deadline);
                     tokio::pin!(deadline_wait);
-                    let driver_wait = std::future::poll_fn(|context| {
-                        let Some(task) = driver.task_mut() else {
-                            return Poll::Pending;
-                        };
-                        Pin::new(task).poll(context)
-                    });
+                    let driver_wait = std::future::poll_fn(|context| driver.poll_task(context));
                     tokio::pin!(driver_wait);
                     tokio::select! {
                         biased;
@@ -1510,11 +1797,39 @@ impl Transport {
                         driver_result = &mut driver_wait => ExchangeEvent::Driver(driver_result),
                     }
                 };
+                let event = match event {
+                    // The connection can fail just after it handed over the
+                    // response, such as when unrequested bytes follow it.
+                    ExchangeEvent::Driver(Err(error)) if head_wait.permits_post_head() => {
+                        let answered = std::future::poll_fn(|context| {
+                            Poll::Ready(match sending.as_mut().poll(context) {
+                                Poll::Ready(Ok(response)) => Some(response),
+                                _ => None,
+                            })
+                        });
+                        match answered.await {
+                            Some(response) => ExchangeEvent::Response(Ok(response)),
+                            None => ExchangeEvent::Driver(Err(error)),
+                        }
+                    }
+                    event => event,
+                };
                 match event {
                     ExchangeEvent::ResponseHeadGate => {
                         head_wait.enter();
                     }
                     ExchangeEvent::Deadline(DeadlineSource::Read) => {
+                        // The wait for an answer starts when the peer took the
+                        // request, not when it was handed over to be sent.
+                        let extended = driver
+                            .writes()
+                            .and_then(|writes| writes.advanced_at())
+                            .zip(read_timeout)
+                            .and_then(|(at, timeout)| at.checked_add(timeout));
+                        if extended > head_read_deadline {
+                            head_read_deadline = extended;
+                            continue;
+                        }
                         break Err(Error::response_head_timeout(
                             read_timeout
                                 .expect("read deadline exists only when timeout is configured"),
@@ -1555,7 +1870,7 @@ impl Transport {
                             std::cmp::max(exchange_started, completed_at).checked_add(timeout)
                         });
                     }
-                    ExchangeEvent::Driver(driver_result) => match driver.finish(driver_result) {
+                    ExchangeEvent::Driver(driver_result) => match driver_result {
                         Ok(()) => continue,
                         Err(error) => break Err(error),
                     },
@@ -1563,6 +1878,14 @@ impl Transport {
             };
             result.map_err(|error| (error, completion_pending))
         };
+        // Nothing sends the rest once this thread stops driving the exchange.
+        #[cfg(all(unix, feature = "blocking"))]
+        if response.is_ok() && drive::is_active() {
+            let (_, driver) = lease.connection_mut().network_parts_mut();
+            driver
+                .finish_sending(upload.as_deref(), total_deadline)
+                .await;
+        }
         let response = match response {
             Ok(response) => response,
             Err((send_error, upload_pending)) => {
@@ -1620,7 +1943,10 @@ impl Transport {
                 // readiness syscall here, before it is handed out. The return
                 // path takes none: a connection that died in the pool is
                 // rejected here instead.
-                if !lease.is_live() || (lease.idle_for().is_some() && !lease.peer_is_open()) {
+                if !lease.is_live()
+                    || !lease.settle_idle_exchange()
+                    || (lease.idle_for().is_some() && !lease.peer_is_open())
+                {
                     TransportLease::new(
                         Arc::clone(&self.pool),
                         lease,
@@ -1631,15 +1957,24 @@ impl Transport {
                 }
                 Instant::now()
             };
+            let is_idle = {
+                let (sender, driver) = lease.connection_mut().network_parts_mut();
+                // Without a task of its own the connection is as ready now as
+                // it can get by waiting.
+                !driver.runs_in_exchange() || sender.is_ready()
+            };
+            if !is_idle {
+                TransportLease::new(Arc::clone(&self.pool), lease, self.session_runtime.clone())
+                    .finish_now(false);
+                continue;
+            }
             let ready = {
                 let (sender, _) = lease.connection_mut().network_parts_mut();
                 match deadlines.total_deadline {
                     Some(deadline) => {
                         tokio::select! {
                             biased;
-                            () = tokio::time::sleep_until(
-                                tokio::time::Instant::from_std(deadline)
-                            ) => None,
+                            () = wait_for_deadline(Some(deadline)) => None,
                             result = sender.ready() => Some(result),
                         }
                     }
@@ -1655,12 +1990,17 @@ impl Transport {
                         .expect("total deadline exists only when timeout is configured"),
                 ));
             };
+            // hyper is ready for a request before it has sent the previous one.
+            let is_sent = {
+                let (_, driver) = lease.connection_mut().network_parts_mut();
+                driver.finish_sending(None, deadlines.total_deadline).await
+            };
             // `sender.ready()` normally resolves immediately, so the peer probe
             // taken just before it still describes the connection. Re-probe only
             // after a wait long enough for the peer to have gone away in between.
             let peer_is_open =
                 peer_checked_at.elapsed() < PEER_RECHECK_INTERVAL || lease.peer_is_open();
-            if ready.is_ok() && lease.is_live() && peer_is_open {
+            if ready.is_ok() && is_sent && lease.is_live() && peer_is_open {
                 self.observe_pool_acquire(&lease);
                 return Ok(lease);
             }
@@ -1716,6 +2056,10 @@ impl Transport {
             deadlines,
         };
         match self.task_owner.clone() {
+            // A caller driving its own exchange establishes the connection too.
+            // Nothing about it belongs to a runtime until a task polls it.
+            #[cfg(all(unix, feature = "blocking"))]
+            Some(_) if drive::is_active() => establishment.establish().await,
             Some(owner) => {
                 // A caller that gives up drops the set, which aborts the
                 // establishment instead of leaving it to finish unobserved.
@@ -1756,6 +2100,47 @@ impl Establishment {
         if let Some(control) = &self.establishment_control {
             control.checkpoint(stage).await;
         }
+    }
+
+    /// Connect the socket and keep a handle that can shut it down.
+    async fn dial(
+        &self,
+        endpoint: &proxy::Endpoint,
+        target: &str,
+        checkpoint: Option<SessionCheckpoint>,
+    ) -> Result<(proxy::NetStream, Arc<ConnectedSocket>)> {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() && checkpoint.is_none() && self.connector.dials_directly() {
+            let stream = connect::connect_on_caller(&endpoint.host, endpoint.port, target).await?;
+            let socket = ConnectedSocket::new(stream);
+            return Ok((
+                proxy::NetStream::Caller(drive::CallerStream::new(Arc::clone(&socket))),
+                socket,
+            ));
+        }
+        let stream = self
+            .connector
+            .connect_session(&endpoint.host, endpoint.port, target, checkpoint)
+            .await?
+            .into_std()
+            .map_err(|error| Error::connect(target, error))?;
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() {
+            let socket = ConnectedSocket::new(stream);
+            return Ok((
+                proxy::NetStream::Caller(drive::CallerStream::new(Arc::clone(&socket))),
+                socket,
+            ));
+        }
+        let shutdown = stream
+            .try_clone()
+            .map_err(|error| Error::connect(target, error))?;
+        let stream = tokio::net::TcpStream::from_std(stream)
+            .map_err(|error| Error::connect(target, error))?;
+        Ok((
+            proxy::NetStream::Runtime(stream),
+            ConnectedSocket::new(shutdown),
+        ))
     }
 
     async fn establish(&self) -> Result<ConnectionLease> {
@@ -1831,25 +2216,15 @@ impl Establishment {
                     port,
                 },
             };
-            let stream = self
-                .connector
-                .connect_session(
-                    &endpoint.host,
-                    endpoint.port,
+            let (stream, shutdown) = self
+                .dial(
+                    &endpoint,
                     target,
                     reservation
                         .as_ref()
                         .map(|reservation| reservation.checkpoint(SessionPhase::ConnectBlocked)),
                 )
                 .await?;
-            let stream = stream
-                .into_std()
-                .map_err(|error| Error::connect(target, error))?;
-            let shutdown = stream
-                .try_clone()
-                .map_err(|error| Error::connect(target, error))?;
-            let stream = tokio::net::TcpStream::from_std(stream)
-                .map_err(|error| Error::connect(target, error))?;
             let driver = ConnectionDriver::with_shutdown(Some(shutdown));
             #[cfg(test)]
             let driver =
@@ -1919,7 +2294,7 @@ impl Establishment {
                 };
                 tokio::select! {
                     biased;
-                    () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+                    () = wait_for_deadline(Some(deadline)) => {
                         let (timeout, total) = match source {
                             DeadlineSource::Read => (
                                 deadlines.connect_timeout.expect(
@@ -2267,6 +2642,8 @@ impl Body for OutgoingBody {
                 debug_assert!(body.upload_entered.is_entered());
                 let result = match stream.as_mut().poll_next(context) {
                     Poll::Pending => {
+                        #[cfg(all(unix, feature = "blocking"))]
+                        drive::expect_foreign_wake();
                         body.source = BodySource::Stream(stream);
                         Poll::Pending
                     }
@@ -2396,7 +2773,7 @@ mod tests {
             response_head,
             shutdown_observer,
         } = &driver;
-        let _: &Option<std::net::TcpStream> = shutdown;
+        let _: Option<&std::net::TcpStream> = shutdown.as_ref().map(|socket| &socket.stream);
         assert!(task.is_none());
         assert!(shutdown_observer.is_none());
         assert!(response_head.is_none());
