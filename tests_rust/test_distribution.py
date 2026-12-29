@@ -205,6 +205,7 @@ EXPECTED_REQUESTS_RUST_SOURCES = {
     "crates/requests/src/transport/pool_tests.rs",
     "crates/requests/src/transport/timeout_tests.rs",
     "crates/requests/src/transport/decode.rs",
+    "crates/requests/src/transport/drive.rs",
     "crates/requests/src/transport/mod.rs",
     "crates/requests/src/transport/pool.rs",
     "crates/requests/src/transport/proxy.rs",
@@ -3189,7 +3190,7 @@ def verify_sdist(sdist: Path, source_commit: str) -> None:
             if name_is_directory or not member.isfile():
                 raise ValueError(f"non-regular sdist member: {member.name}")
             members[name] = member
-        assert len(EXPECTED_SDIST_MEMBERS) == 89
+        assert len(EXPECTED_SDIST_MEMBERS) == 90
         if set(members) != expected_files:
             raise ValueError("sdist inventory does not match the canonical source tree")
         contents = {}
