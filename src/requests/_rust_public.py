@@ -62,36 +62,47 @@ def suspend_dispatch():
         _TRIAL_STATE.suspended = previous
 
 
-@contextmanager
-def owner_access(owner: Any):
-    """Track an owner operation and deny native work during transitions."""
+class owner_access:
+    """Track an owner operation and deny native work during transitions.
 
-    _ensure_process()
-    process_id = os.getpid()
-    key = id(owner)
-    thread_id = threading.get_ident()
-    with _REGISTRY_LOCK:
-        registration = _OWNER_REGISTRATIONS.get(key)
-        if registration is not None:
-            _OWNER_ACTIVITY_EPOCHS[key] = next(_ACTIVITY_EPOCHS)
-        allowed = not _OWNER_TRANSITIONS.get(key) and registration is None
-        accesses = _OWNER_ACCESSES.setdefault(key, {})
-        accesses[thread_id] = accesses.get(thread_id, 0) + 1
-    try:
-        yield allowed
-    finally:
-        if os.getpid() != process_id:
+    Every request enters this several times. A class avoids the generator and
+    helper object that ``contextmanager`` would create each time.
+    """
+
+    __slots__ = ("_key", "_process_id", "_thread_id")
+
+    def __init__(self, owner: Any) -> None:
+        self._key = id(owner)
+
+    def __enter__(self) -> bool:
+        _ensure_process()
+        self._process_id = os.getpid()
+        key = self._key
+        thread_id = self._thread_id = threading.get_ident()
+        with _REGISTRY_LOCK:
+            registration = _OWNER_REGISTRATIONS.get(key)
+            if registration is not None:
+                _OWNER_ACTIVITY_EPOCHS[key] = next(_ACTIVITY_EPOCHS)
+            allowed = not _OWNER_TRANSITIONS.get(key) and registration is None
+            accesses = _OWNER_ACCESSES.setdefault(key, {})
+            accesses[thread_id] = accesses.get(thread_id, 0) + 1
+        return allowed
+
+    def __exit__(self, *_exception: object) -> None:
+        if os.getpid() != self._process_id:
             _ensure_process()
-        else:
-            with _REGISTRY_LOCK:
-                accesses = _OWNER_ACCESSES[key]
-                remaining = accesses[thread_id] - 1
-                if remaining:
-                    accesses[thread_id] = remaining
-                else:
-                    del accesses[thread_id]
-                if not accesses:
-                    del _OWNER_ACCESSES[key]
+            return
+        key = self._key
+        thread_id = self._thread_id
+        with _REGISTRY_LOCK:
+            accesses = _OWNER_ACCESSES[key]
+            remaining = accesses[thread_id] - 1
+            if remaining:
+                accesses[thread_id] = remaining
+            else:
+                del accesses[thread_id]
+            if not accesses:
+                del _OWNER_ACCESSES[key]
 
 
 @contextmanager
@@ -434,6 +445,20 @@ def close_owner(owner: Any) -> None:
             del _REGISTRY[key]
 
 
+# The session seam only implements "send". These run on every request, so they
+# skip the admission bookkeeping that "send" performs anyway.
+_PYTHON_SESSION_OPERATIONS = frozenset(
+    {
+        "get_adapter",
+        "get_redirect_target",
+        "merge_environment_settings",
+        "prepare_request",
+        "request",
+        "resolve_redirects",
+    }
+)
+
+
 def dispatch(
     group: str,
     subject: Any,
@@ -441,10 +466,13 @@ def dispatch(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
 ) -> Any:
-    if (
-        (not _trial_enabled() and group not in {"session", "adapter"})
-        or getattr(_TRIAL_STATE, "suspended", False)
-        or group in getattr(_TRIAL_STATE, "native_dispatch_groups", ())
+    if not getattr(_TRIAL_STATE, "depth", 0) and (
+        group not in {"session", "adapter"}
+        or (group == "session" and operation in _PYTHON_SESSION_OPERATIONS)
+    ):
+        return NotImplemented
+    if getattr(_TRIAL_STATE, "suspended", False) or group in getattr(
+        _TRIAL_STATE, "native_dispatch_groups", ()
     ):
         return NotImplemented
     if group in {"session", "adapter"}:
