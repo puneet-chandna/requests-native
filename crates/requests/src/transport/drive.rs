@@ -27,6 +27,12 @@ use super::ConnectedSocket;
 
 /// The shortest socket timeout worth asking for; zero means "no timeout".
 const MINIMUM_WAIT: Duration = Duration::from_millis(1);
+/// Most bytes one read may return.
+///
+/// hyper doubles its buffer for as long as reads fill it. Large buffers have to
+/// be cleared before every read here, and allocating new ones for each
+/// connection costs more in page faults than the saved calls are worth.
+const MAXIMUM_READ: usize = 64 * 1024;
 
 /// The longest a blocked write keeps the socket from being read. A peer may
 /// answer without taking the rest of the request.
@@ -315,7 +321,7 @@ impl CallerSocket {
             }
         }
         self.socket.set_blocking(block)?;
-        let space = buffer.initialize_unfilled();
+        let space = buffer.initialize_unfilled_to(buffer.remaining().min(MAXIMUM_READ));
         let capacity = space.len();
         let result = (&self.socket.stream).read(space);
         if block {

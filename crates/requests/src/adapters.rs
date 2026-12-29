@@ -1,6 +1,7 @@
 use std::io::{self, Read};
 use std::sync::Arc;
 
+use bytes::Bytes;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::blocking;
@@ -137,6 +138,18 @@ impl Read for AdapterResponseBody {
 }
 
 impl AdapterResponseBody {
+    pub fn take_received(
+        &mut self,
+        amount: usize,
+        allow_encoded_completion: bool,
+    ) -> Option<Bytes> {
+        let bytes = self.inner.take_received(amount, allow_encoded_completion)?;
+        if self.inner.is_terminal() {
+            self.permit = None;
+        }
+        Some(bytes)
+    }
+
     pub async fn read_async(
         self,
         amount: Option<usize>,

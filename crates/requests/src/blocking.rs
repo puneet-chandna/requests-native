@@ -924,6 +924,27 @@ impl ResponseBody {
         }
     }
 
+    /// Take exactly `amount` bytes if they were already received.
+    ///
+    /// This equals [`Self::read_async`] for the same amount, without a future.
+    #[doc(hidden)]
+    pub fn take_received(
+        &mut self,
+        amount: usize,
+        allow_encoded_completion: bool,
+    ) -> Option<Bytes> {
+        let remainder = self.remainder.as_mut()?;
+        if amount == 0 || remainder.len() < amount {
+            return None;
+        }
+        let bytes = remainder.split_to(amount);
+        if remainder.is_empty() {
+            self.remainder = None;
+        }
+        self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
+        Some(bytes)
+    }
+
     /// Read from the async response body without creating another runtime
     /// submission. Ownership makes cancellation drop the body and its lease.
     #[doc(hidden)]
@@ -1254,12 +1275,38 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use bytes::Bytes;
     use tokio::io::AsyncWriteExt;
 
     use super::{
         BlockingDriverError, BlockingRuntimeDriver, BlockingSubmission, BlockingTaskError,
-        DriverRegistry, submit_and_wait_for_process,
+        DriverRegistry, ResponseBody, submit_and_wait_for_process,
     };
+
+    #[test]
+    fn received_bytes_are_taken_only_when_they_cover_the_read() {
+        let mut body = ResponseBody {
+            inner: None,
+            driver: BlockingRuntimeDriver::process_local().unwrap(),
+            remainder: Some(Bytes::from_static(b"received")),
+            pending_error: Some(io::ErrorKind::ConnectionReset.into()),
+            terminal: false,
+        };
+        assert_eq!(body.take_received(0, false), None);
+        assert_eq!(body.take_received(9, false), None);
+        assert_eq!(
+            body.take_received(5, false),
+            Some(Bytes::from_static(b"recei"))
+        );
+        assert_eq!(body.take_received(4, false), None);
+        assert_eq!(
+            body.take_received(3, false),
+            Some(Bytes::from_static(b"ved"))
+        );
+        // Nothing is left, so the next read has to report the pending error.
+        assert_eq!(body.take_received(1, false), None);
+        assert!(body.pending_error.is_some());
+    }
 
     #[derive(Debug, Eq, PartialEq)]
     struct FutureOutput {
