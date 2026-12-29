@@ -160,7 +160,7 @@ def get_cookie_header(jar: CookieJar, request: PreparedRequest) -> str | None:
     if (
         _is_empty_jar(jar)
         and "add_cookie_header" not in jar.__dict__
-        and not cookielib.debug
+        and not getattr(cookielib, "debug", False)
     ):
         # An empty jar only notes when it was asked.
         now = int(time.time())

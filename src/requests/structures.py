@@ -110,13 +110,14 @@ class CaseInsensitiveDict(MutableMapping[str, _VT], Generic[_VT]):
 
 
 def _canonical_methods() -> tuple[Any, ...]:
+    owner: Any = CaseInsensitiveDict
     return (
-        CaseInsensitiveDict.__init__,
-        CaseInsensitiveDict.__iter__,
-        CaseInsensitiveDict.__getitem__,
-        CaseInsensitiveDict.__setitem__,
-        CaseInsensitiveDict.items,
-        CaseInsensitiveDict.update,
+        owner.__init__,
+        owner.__iter__,
+        owner.__getitem__,
+        owner.__setitem__,
+        owner.items,
+        owner.update,
     )
 
 

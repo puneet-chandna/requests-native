@@ -82,6 +82,30 @@ else:
     preferred_clock = time.time
 
 
+def _merge_empty_setting(
+    request_setting: Any, session_setting: Any, dict_class: Any
+) -> Any:
+    """Merge for a request without a setting of its own, as most are.
+
+    Return ``None`` for anything but the usual built-in types, which
+    ``merge_setting`` then handles in full.
+    """
+    if (
+        type(request_setting) is not dict
+        or request_setting
+        or to_key_val_list is not _TO_KEY_VAL_LIST
+    ):
+        return None
+    if dict_class is OrderedDict:
+        if type(session_setting) is dict and not session_setting:
+            return OrderedDict()  # pyright: ignore[reportUnknownVariableType]
+    elif dict_class is CaseInsensitiveDict:
+        if type(session_setting) is CaseInsensitiveDict:
+            merged: Any = session_setting._merge_base()  # pyright: ignore
+            return merged
+    return None
+
+
 def merge_setting(
     request_setting: Any, session_setting: Any, dict_class: type = OrderedDict
 ) -> Any:
@@ -96,22 +120,9 @@ def merge_setting(
     if request_setting is None:
         return session_setting
 
-    if (
-        type(request_setting) is dict
-        and not request_setting
-        and to_key_val_list is _TO_KEY_VAL_LIST
-    ):
-        # Most requests bring no setting of their own.
-        if dict_class is OrderedDict and type(session_setting) is dict:
-            if not session_setting:
-                return OrderedDict()
-        elif (
-            dict_class is CaseInsensitiveDict
-            and type(session_setting) is CaseInsensitiveDict
-        ):
-            merged_headers = session_setting._merge_base()  # pyright: ignore[reportPrivateUsage]
-            if merged_headers is not None:
-                return merged_headers
+    merged: Any = _merge_empty_setting(request_setting, session_setting, dict_class)
+    if merged is not None:
+        return merged
 
     # Bypass if not a dictionary (e.g. verify)
     if not (

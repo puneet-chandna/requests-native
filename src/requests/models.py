@@ -164,7 +164,8 @@ class RequestEncodingMixin:
         if parameters are supplied as a dict.
         """
 
-        if type(data) is OrderedDict and not data and urlencode is _URLENCODE:
+        data_type: Any = type(data)
+        if data_type is OrderedDict and not data and urlencode is _URLENCODE:
             # A request without parameters, after they were merged.
             return ""
         if isinstance(data, (str, bytes)):
