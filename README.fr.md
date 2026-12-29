@@ -17,21 +17,21 @@ et la transmission en flux des corps de requêtes et de réponses.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">Version 1.1.0</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">Version 1.1.1</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Installation</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Signalement de problèmes</a>
 
 </p>
 
-## Rust : version stable 1.1.0
+## Rust : version stable 1.1.1
 
-Cette version réduit le coût par requête des chemins bloquant et Python. L'API publique ne change pas.
+Cette version corrige une faille de sécurité dans les envois auxquels le serveur répond avant la fin, et accélère les requêtes bloquantes et Python sur les connexions réutilisées. L'API publique ne change pas.
 
 Utilisez **Rust 1.98.1 ou une version plus récente** et ajoutez :
 
 ```toml
 [dependencies]
-requests-native = "1.1.0"
+requests-native = "1.1.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Réutilisez un client pour réutiliser son pool de connexions.
 
-## Python : installer la version améliorée 1.1.0 depuis les sources
+## Python : installer la version améliorée 1.1.1 depuis les sources
 
 La publication sur PyPI est prévue dans les prochains jours ; sa configuration est en cours de finalisation.
 La distribution Python **n'est pas encore publiée sur PyPI** ; vous pouvez dès maintenant utiliser
-les sources améliorées de `v1.1.0`. Cette version ne contient pas de wheels Python stables.
+les sources améliorées de `v1.1.1`. Cette version ne contient pas de wheels Python stables.
 
 Il vous faut **CPython 3.10+**, Git, la chaîne d'outils **Rust 1.98.1** fixée par le dépôt,
 ainsi qu'un compilateur C/C++ natif (MSVC Build Tools sous Windows). Installez Rust avec
@@ -97,7 +97,7 @@ Ou dans Windows PowerShell :
 Installez les sources du tag :
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
 ```
 
 Utilisez l'API habituelle :
@@ -111,7 +111,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-La distribution est `requests-native` **1.1.0** ; `import requests` et
+La distribution est `requests-native` **1.1.1** ; `import requests` et
 `requests.__version__ == "2.34.2"` conservent l'identité de compatibilité avec Requests.
 
 **Utilisez un environnement distinct de celui de `requests` amont.** Les deux distributions
@@ -123,7 +123,7 @@ Les vérifications Windows actuelles ont réussi sans accepter d'échecs TLS ; l
 ## Performances
 
 Le cœur Rust 1.0.0 publié a été mesuré sur cinq paires dans une comparaison en boucle locale, avec 16 charges de travail correspondantes pour chaque client natif.
-La version [1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) modifie l'implémentation ; ces chiffres décrivent 1.0.0 et ne constituent pas une nouvelle mesure.
+La version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) modifie l'implémentation ; ces chiffres décrivent 1.0.0 et ne constituent pas une nouvelle mesure.
 
 | Client natif | Rapport médian de débit par rapport à Requests d'origine | Rapport maximal observé par rapport à Requests d'origine | Débit maximal observé (requêtes/s) | Rapport médian de débit par rapport à la bêta |
 | --- | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ La version [1.1.0](https://github.com/puneet-chandna/requests-native/releases/ta
 Les rapports médians résument les 16 médianes par charge de travail calculées sur cinq paires.
 Les pics sont les observations les plus élevées pour une seule mesure dans les rapports, pas les performances typiques ; le rapport maximal et le débit maximal peuvent provenir de mesures différentes.
 Les gains varient selon la charge de travail ; les contrôles de l'oracle sont instables, ce qui laisse une incertitude statistique.
-Ces chiffres concernent les clients Rust natifs. Depuis Python, la version 1.1.0 reste plus lente que Requests d’origine : environ la moitié de son débit lors d’une exécution locale. Le code non encore publié de `main` change cela : lors d’une exécution locale, il a atteint 1,1 à 1,5 fois le débit de Requests d’origine avec des connexions réutilisées, et 0,94 à 1,09 fois pour des requêtes isolées.
+Ces chiffres concernent les clients Rust natifs. Depuis Python, la version 1.1.1 a atteint 1,1 à 1,6 fois la vitesse de Requests d’origine avec des connexions réutilisées et 0,92 à 1,12 fois pour des requêtes isolées, lors de trois exécutions locales.
 Consultez la [méthodologie](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) et les [preuves liées aux sources exactes](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilité et développement

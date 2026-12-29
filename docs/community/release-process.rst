@@ -4,10 +4,10 @@ Release process
 ===============
 
 Requests Native releases belong to the independent rewrite, not PSF Requests.
-The Rust workspace and Python distribution metadata are aligned at ``1.1.0``,
+The Rust workspace and Python distribution metadata are aligned at ``1.1.1``,
 which changes the runtime. The import compatibility version stays ``2.34.2``.
 Python publication is planned for the coming days while publishing setup is
-finalized. Source installation targets ``v1.1.0``; no complete stable Python
+finalized. Source installation targets ``v1.1.1``; no complete stable Python
 artifact set is qualified. The old beta remains a historical GitHub release.
 Stable Python metadata alone does not qualify registry publication.
 The installed Python import remains ``requests`` and ``requests.__version__`` remains
