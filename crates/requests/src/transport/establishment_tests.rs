@@ -731,6 +731,7 @@ fn production_https_establishment_inventory_is_ordered_and_typed() {
         "tls::load",
         "blocking_load_finished",
         "self.connector.connect",
+        "self.dial(",
         "tls::handshake",
         "start_http1",
         "EstablishmentStage::Tls",
@@ -744,7 +745,8 @@ fn production_https_establishment_inventory_is_ordered_and_typed() {
         compact.find("blocking_load_started"),
         compact.find("tls::load"),
         compact.find("blocking_load_finished"),
-        compact.find("self.connector.connect"),
+        // `dial` is the only place that reaches the connector.
+        compact.find("self.dial("),
         compact.find("EstablishmentStage::Tls"),
         compact.find("tls::handshake"),
         compact.find("EstablishmentStage::Http1"),
@@ -770,6 +772,16 @@ fn production_https_establishment_inventory_is_ordered_and_typed() {
             && http1_stage < http1
     ) {
         violations.push("HTTPS stages must remain load -> Connector -> TLS -> HTTP/1");
+    }
+    let dial = compact
+        .split_once("asyncfndial(")
+        .and_then(|(_, after)| after.split_once("asyncfnestablish("))
+        .map(|(body, _)| body);
+    if compact.matches("self.dial(").count() != 1
+        || compact.matches("self.connector.connect").count() != 1
+        || !dial.is_some_and(|dial| dial.contains("self.connector.connect"))
+    {
+        violations.push("establishment must reach the Connector once, through its dial helper");
     }
     if !compact.contains("letestablishing=async{")
         || !compact.contains("result=&mutestablishing=>result")

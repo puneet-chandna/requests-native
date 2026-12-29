@@ -4,7 +4,7 @@
 //! A response can, for example, have an exhausted uncached body while the
 //! disposition has already become dirty.
 
-use std::future::{Future, poll_fn};
+use std::future::poll_fn;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -21,7 +21,9 @@ use http::{HeaderMap, StatusCode, Version};
 use hyper::body::{Body, Incoming};
 
 use crate::transport::decode::{ContentEncoding, DecodedBody};
-use crate::transport::{DeadlineSource, TransportLease, TransportResponse, select_deadline_source};
+use crate::transport::{
+    Deadline, DeadlineSource, TransportLease, TransportResponse, select_deadline_source,
+};
 use crate::{ContentCodecs, Error, Result};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -158,7 +160,7 @@ impl Response {
             read_timeout: self.read_timeout.take(),
             read_deadline: None,
             total_timeout: self.total_timeout.take(),
-            total_deadline: self.total_deadline.take().map(BodyDeadline::new),
+            total_deadline: self.total_deadline.take().map(Deadline::new),
             chunked,
             expected_content_length,
             declared_completion_length,
@@ -275,9 +277,9 @@ pub struct ResponseBody {
     source: Option<ResponseBodySource>,
     driver: Option<ResponseBodyDriver>,
     read_timeout: Option<Duration>,
-    read_deadline: Option<BodyDeadline>,
+    read_deadline: Option<Deadline>,
     total_timeout: Option<Duration>,
-    total_deadline: Option<BodyDeadline>,
+    total_deadline: Option<Deadline>,
     chunked: bool,
     expected_content_length: Option<u64>,
     declared_completion_length: Option<u64>,
@@ -288,26 +290,6 @@ pub struct ResponseBody {
     disposition: ResponseDispositionState,
     #[cfg(test)]
     probe: Option<TestResponseBodyProbe>,
-}
-
-struct BodyDeadline {
-    at: Instant,
-    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
-}
-
-impl BodyDeadline {
-    fn new(at: Instant) -> Self {
-        Self { at, sleep: None }
-    }
-
-    fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
-        let sleep = self.sleep.get_or_insert_with(|| {
-            Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
-                self.at,
-            )))
-        });
-        sleep.as_mut().poll(context)
-    }
 }
 
 impl ResponseBody {
@@ -380,7 +362,7 @@ impl ResponseBody {
             .into_iter()
             .flatten()
         {
-            deadline.sleep = None;
+            deadline.disarm();
         }
     }
 
@@ -565,7 +547,7 @@ impl Stream for ResponseBody {
             && let Some(timeout) = self.read_timeout
             && let Some(at) = Instant::now().checked_add(timeout)
         {
-            self.read_deadline = Some(BodyDeadline::new(at));
+            self.read_deadline = Some(Deadline::new(at));
         }
 
         if let Some(error) = self.poll_timeout(context) {

@@ -1,3 +1,4 @@
+#[cfg(not(unix))]
 use std::cell::RefCell;
 use std::fmt;
 use std::future::{Future, poll_fn};
@@ -88,6 +89,29 @@ impl BlockingRuntimeDriver {
     {
         let _context = self.next_reactor().enter();
         future.poll(&mut Context::from_waker(Waker::noop()))
+    }
+
+    /// Run an exchange to completion on the calling thread.
+    ///
+    /// The thread's own sockets wait by blocking it, and a reactor provides the
+    /// context for anything else, such as resolving a name. `check` runs
+    /// whenever a wait ends without progress, at least every `tick`, and ends
+    /// the exchange by returning an error.
+    #[doc(hidden)]
+    #[cfg(unix)]
+    pub fn run_on_caller<F, E>(
+        &self,
+        future: F,
+        tick: Duration,
+        check: impl FnMut() -> Result<(), E>,
+    ) -> Result<F::Output, E>
+    where
+        F: Future,
+    {
+        let _context = self.next_reactor().enter();
+        OUTSTANDING_SUBMISSIONS.fetch_add(1, Ordering::AcqRel);
+        let _outstanding = OutstandingSubmission;
+        crate::transport::drive::run(future, tick, check)
     }
 
     /// Submit a future and run `notify` once its output has been sent to the
@@ -606,7 +630,13 @@ impl Client {
 
     pub fn execute(&self, request: Request) -> RequestResult<Response> {
         let client = self.inner.clone();
-        let inner = submit_and_wait(&self.driver, async move { client.execute(request).await })?;
+        let streams_body = matches!(request.body(), BodySource::Stream(_));
+        let exchange = async move { client.execute(request).await };
+        let inner = if streams_body {
+            submit_exchange(&self.driver, exchange)?
+        } else {
+            submit_and_wait(&self.driver, exchange)?
+        };
         Ok(Response {
             inner,
             driver: self.driver.clone(),
@@ -697,7 +727,13 @@ impl RequestBuilder {
 
     pub fn send(self) -> RequestResult<Response> {
         let Self { inner, driver } = self;
-        let response = submit_and_wait(&driver, async move { inner.send().await })?;
+        let streams_body = inner.streams_body();
+        let exchange = async move { inner.send().await };
+        let response = if streams_body {
+            submit_exchange(&driver, exchange)?
+        } else {
+            submit_and_wait(&driver, exchange)?
+        };
         Ok(Response {
             inner: response,
             driver,
@@ -1037,6 +1073,20 @@ pub fn delete(url: impl AsRef<str>) -> RequestResult<Response> {
     Client::new()?.delete(url).send()
 }
 
+/// Run an exchange on a reactor, which can wait for its socket and for the
+/// producer of a streamed body at the same time.
+fn submit_exchange<T, F>(driver: &BlockingRuntimeDriver, future: F) -> RequestResult<T>
+where
+    T: Send + 'static,
+    F: Future<Output = RequestResult<T>> + Send + 'static,
+{
+    driver
+        .submit(future)
+        .map_err(Error::blocking)?
+        .wait()
+        .map_err(Error::blocking)?
+}
+
 fn submit_and_wait<T, F>(driver: &BlockingRuntimeDriver, future: F) -> RequestResult<T>
 where
     T: Send + 'static,
@@ -1057,7 +1107,7 @@ where
     // A driver inherited through a fork has no live reactor to establish or run
     // connections, so its submission reports the stale process instead.
     let inline = if driver.process_id() == current_process_id {
-        InlineDriver::run(future)
+        run_inline(driver, future)
     } else {
         Err(future)
     };
@@ -1074,6 +1124,37 @@ where
     }
 }
 
+/// How often a blocked caller looks for a wake that did not come from its
+/// socket. Waits on the socket itself end as soon as it is ready.
+#[cfg(unix)]
+const INLINE_TICK: Duration = Duration::from_millis(100);
+
+/// Run `future` on this thread, handing it back when that is not possible.
+#[cfg(unix)]
+fn run_inline<T, F>(driver: &BlockingRuntimeDriver, future: F) -> Result<RequestResult<T>, F>
+where
+    F: Future<Output = RequestResult<T>>,
+{
+    if Handle::try_current().is_ok() {
+        // Blocking from inside a runtime must not drive another one.
+        return Err(future);
+    }
+    ensure_submission_process(driver.process_id());
+    let check = || Ok::<(), std::convert::Infallible>(());
+    match driver.run_on_caller(future, INLINE_TICK, check) {
+        Ok(output) => Ok(output),
+        Err(never) => match never {},
+    }
+}
+
+#[cfg(not(unix))]
+fn run_inline<T, F>(_driver: &BlockingRuntimeDriver, future: F) -> Result<RequestResult<T>, F>
+where
+    F: Future<Output = RequestResult<T>>,
+{
+    InlineDriver::run(future)
+}
+
 /// Caller-thread runtime for blocking calls.
 ///
 /// A current-thread runtime owns no worker threads: its driver is pumped by the
@@ -1081,18 +1162,22 @@ where
 /// completion stay on the caller. Connection tasks are still owned by the
 /// driver's reactors, which is what keeps pooled connections usable from any
 /// thread.
+#[cfg(not(unix))]
 struct InlineDriver;
 
+#[cfg(not(unix))]
 #[derive(Default)]
 struct InlineDriverState {
     process_id: u32,
     runtime: Option<Runtime>,
 }
 
+#[cfg(not(unix))]
 thread_local! {
     static INLINE_DRIVER: RefCell<InlineDriverState> = RefCell::default();
 }
 
+#[cfg(not(unix))]
 impl InlineDriver {
     /// Run `future` on this thread, handing it back when the inline driver
     /// cannot be used.

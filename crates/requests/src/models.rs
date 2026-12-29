@@ -452,6 +452,14 @@ impl RequestBuilder {
         self
     }
 
+    /// Whether the body arrives from a stream that something else may drive.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn streams_body(&self) -> bool {
+        self.request
+            .as_ref()
+            .is_ok_and(|request| matches!(request.body, BodySource::Stream(_)))
+    }
+
     pub fn body(mut self, body: impl Into<BodySource>) -> Self {
         if let Ok(request) = &mut self.request {
             request.body = body.into();

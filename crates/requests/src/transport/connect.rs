@@ -57,3 +57,54 @@ pub(super) async fn connect(host: &str, port: u16, target: &str) -> Result<TcpSt
         _ => Err(Error::no_addresses(target)),
     }
 }
+
+/// Dial from the thread that is driving the exchange.
+///
+/// A nearby peer usually completes the handshake before the call returns, which
+/// needs no reactor at all. Any other dial waits on the current runtime.
+#[cfg(all(unix, feature = "blocking"))]
+pub(super) async fn connect_on_caller(
+    host: &str,
+    port: u16,
+    target: &str,
+) -> Result<std::net::TcpStream> {
+    let addresses = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|error| Error::dns_io(target, error))?;
+    let mut last_error = None;
+    for address in addresses {
+        match dial_on_caller(address).await {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    match last_error {
+        Some(error) => Err(Error::connect_io(target, error)),
+        None => Err(Error::no_addresses(target)),
+    }
+}
+
+#[cfg(all(unix, feature = "blocking"))]
+async fn dial_on_caller(address: std::net::SocketAddr) -> std::io::Result<std::net::TcpStream> {
+    let socket = socket2::Socket::new(
+        socket2::Domain::for_address(address),
+        socket2::Type::STREAM,
+        Some(socket2::Protocol::TCP),
+    )?;
+    socket.set_nonblocking(true)?;
+    match socket.connect(&address.into()) {
+        Ok(()) => return Ok(socket.into()),
+        Err(error) if error.raw_os_error() == Some(libc::EINPROGRESS) => {}
+        Err(error) => return Err(error),
+    }
+    let stream = std::net::TcpStream::from(socket);
+    if stream.peer_addr().is_ok() {
+        return Ok(stream);
+    }
+    let stream = TcpStream::from_std(stream)?;
+    stream.writable().await?;
+    if let Some(error) = stream.take_error()? {
+        return Err(error);
+    }
+    stream.into_std()
+}

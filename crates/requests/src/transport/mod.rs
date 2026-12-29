@@ -1,5 +1,7 @@
 mod connect;
 pub(crate) mod decode;
+#[cfg(all(unix, feature = "blocking"))]
+pub(crate) mod drive;
 #[cfg(test)]
 mod establishment_tests;
 mod pool;
@@ -81,6 +83,12 @@ pub(super) trait Connector: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<tokio::net::TcpStream>> + Send>> {
         self.connect(host, port, target)
     }
+
+    /// Whether this is an ordinary dial, which the calling thread may make.
+    #[cfg(all(unix, feature = "blocking"))]
+    fn dials_directly(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]
@@ -151,6 +159,11 @@ impl Connector for DirectConnector {
             result
         })
     }
+
+    #[cfg(all(unix, feature = "blocking"))]
+    fn dials_directly(&self) -> bool {
+        self.session_runtime.is_none()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,9 +200,49 @@ fn deadline_for(
 async fn wait_for_deadline(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => {
-            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+            let mut deadline = Deadline::new(deadline);
+            std::future::poll_fn(|context| deadline.poll(context)).await;
         }
         None => std::future::pending().await,
+    }
+}
+
+/// A point in time an exchange may wait for.
+///
+/// A thread that drives its own exchange bounds its socket waits by the
+/// deadline. Any other caller arms a timer on its runtime.
+pub(crate) struct Deadline {
+    pub(crate) at: Instant,
+    sleep: Option<Pin<Box<tokio::time::Sleep>>>,
+}
+
+impl Deadline {
+    pub(crate) fn new(at: Instant) -> Self {
+        Self { at, sleep: None }
+    }
+
+    pub(crate) fn poll(&mut self, context: &mut Context<'_>) -> Poll<()> {
+        #[cfg(all(unix, feature = "blocking"))]
+        if let Some(poll) = drive::poll_deadline(self.at) {
+            return poll;
+        }
+        self.sleep
+            .get_or_insert_with(|| {
+                Box::pin(tokio::time::sleep_until(tokio::time::Instant::from_std(
+                    self.at,
+                )))
+            })
+            .as_mut()
+            .poll(context)
+    }
+
+    /// Drop the armed timer but keep the deadline.
+    ///
+    /// A timer belongs to the runtime that first polled it, and a response body
+    /// can move to another thread between reads.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn disarm(&mut self) {
+        self.sleep = None;
     }
 }
 
@@ -205,7 +258,7 @@ enum ExchangeEvent {
     ResponseHeadGate,
     Response(std::result::Result<http::Response<Incoming>, hyper::Error>),
     UploadComplete(Instant),
-    Driver(std::result::Result<Result<()>, tokio::task::JoinError>),
+    Driver(Result<()>),
 }
 
 #[derive(Clone, Copy)]
@@ -927,9 +980,53 @@ impl<IO: AsyncWrite + Unpin> AsyncWrite for ResponseHeadIo<IO> {
     }
 }
 
+/// A connected socket, shared by the connection that uses it and the lease that
+/// may have to shut it down.
+pub(crate) struct ConnectedSocket {
+    stream: std::net::TcpStream,
+    /// Mirrors the mode of the socket, which both owners rely on.
+    blocking: AtomicBool,
+}
+
+impl ConnectedSocket {
+    /// Share a socket that is in non-blocking mode.
+    fn new(stream: std::net::TcpStream) -> Arc<Self> {
+        Arc::new(Self {
+            stream,
+            blocking: AtomicBool::new(false),
+        })
+    }
+
+    fn set_blocking(&self, blocking: bool) -> io::Result<()> {
+        if self.blocking.load(Ordering::Relaxed) != blocking {
+            self.stream.set_nonblocking(!blocking)?;
+            self.blocking.store(blocking, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+}
+
+enum ConnectionTask {
+    Spawned(JoinHandle<Result<()>>),
+    /// Runs only while an exchange polls it.
+    #[cfg(all(unix, feature = "blocking"))]
+    Exchange(Mutex<Pin<Box<dyn Future<Output = Result<()>> + Send>>>),
+}
+
+impl ConnectionTask {
+    fn is_finished(&self) -> bool {
+        match self {
+            Self::Spawned(task) => task.is_finished(),
+            // Whoever polls it to the end also removes it.
+            #[cfg(all(unix, feature = "blocking"))]
+            Self::Exchange(_) => false,
+        }
+    }
+}
+
 pub(crate) struct ConnectionDriver {
-    task: Option<JoinHandle<Result<()>>>,
-    shutdown: Option<std::net::TcpStream>,
+    task: Option<ConnectionTask>,
+    shutdown: Option<Arc<ConnectedSocket>>,
     response_head: Option<ResponseHeadObservation>,
     #[cfg(test)]
     shutdown_observer: Option<Arc<dyn EstablishmentControl>>,
@@ -941,12 +1038,12 @@ impl ConnectionDriver {
         task: impl Future<Output = Result<()>> + Send + 'static,
         shutdown: Option<std::net::TcpStream>,
     ) -> Self {
-        let mut driver = Self::with_shutdown(shutdown);
+        let mut driver = Self::with_shutdown(shutdown.map(ConnectedSocket::new));
         driver.start(task);
         driver
     }
 
-    fn with_shutdown(shutdown: Option<std::net::TcpStream>) -> Self {
+    fn with_shutdown(shutdown: Option<Arc<ConnectedSocket>>) -> Self {
         Self {
             task: None,
             shutdown,
@@ -971,10 +1068,43 @@ impl ConnectionDriver {
         task: impl Future<Output = Result<()>> + Send + 'static,
     ) {
         debug_assert!(self.task.is_none());
-        self.task = Some(match owner {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() {
+            self.task = Some(ConnectionTask::Exchange(Mutex::new(Box::pin(task))));
+            return;
+        }
+        self.task = Some(ConnectionTask::Spawned(match owner {
             Some(handle) => handle.spawn(task),
             None => tokio::spawn(task),
-        });
+        }));
+    }
+
+    /// Whether the connection makes progress only while an exchange polls it.
+    fn runs_in_exchange(&self) -> bool {
+        #[cfg(all(unix, feature = "blocking"))]
+        if let Some(ConnectionTask::Exchange(_)) = &self.task {
+            return true;
+        }
+        false
+    }
+
+    /// Drive or observe the connection, and settle its result.
+    fn poll_task(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
+        let result = match &mut self.task {
+            None => return Poll::Pending,
+            Some(ConnectionTask::Spawned(task)) => std::task::ready!(Pin::new(task).poll(context))
+                .unwrap_or_else(|error| Err(Error::connection(error))),
+            #[cfg(all(unix, feature = "blocking"))]
+            Some(ConnectionTask::Exchange(task)) => std::task::ready!(
+                task.get_mut()
+                    .expect("connection task lock is never held")
+                    .as_mut()
+                    .poll(context)
+            ),
+        };
+        self.task.take();
+        self.shutdown.take();
+        Poll::Ready(result)
     }
 
     fn observe_response_head(&mut self, observation: ResponseHeadObservation) {
@@ -1014,12 +1144,33 @@ impl ConnectionDriver {
         self.task.as_ref().is_some_and(|task| !task.is_finished())
     }
 
+    fn settle_idle_exchange(&mut self) -> bool {
+        if !self.runs_in_exchange() {
+            return true;
+        }
+        let mut context = Context::from_waker(Waker::noop());
+        #[cfg(all(unix, feature = "blocking"))]
+        let settled = drive::thoroughly(|| self.poll_task(&mut context));
+        #[cfg(not(all(unix, feature = "blocking")))]
+        let settled = self.poll_task(&mut context);
+        settled.is_pending()
+    }
+
     pub(crate) fn peer_is_open(&self) -> bool {
-        let Some(stream) = &self.shutdown else {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() && self.runs_in_exchange() {
+            // `settle_idle_exchange` just read from the socket, which answers
+            // this and also covers anything TLS still had buffered.
+            return true;
+        }
+        let Some(socket) = &self.shutdown else {
             return false;
         };
+        if socket.set_blocking(false).is_err() {
+            return false;
+        }
         let mut byte = [0_u8; 1];
-        match stream.peek(&mut byte) {
+        match socket.stream.peek(&mut byte) {
             Ok(0) => false,
             Ok(_) => true,
             Err(error)
@@ -1031,22 +1182,6 @@ impl ConnectionDriver {
                 true
             }
             Err(_) => false,
-        }
-    }
-
-    pub(crate) fn task_mut(&mut self) -> Option<&mut JoinHandle<Result<()>>> {
-        self.task.as_mut()
-    }
-
-    pub(crate) fn finish(
-        &mut self,
-        result: std::result::Result<Result<()>, tokio::task::JoinError>,
-    ) -> Result<()> {
-        self.task.take();
-        self.shutdown.take();
-        match result {
-            Ok(result) => result,
-            Err(error) => Err(Error::connection(error)),
         }
     }
 
@@ -1069,21 +1204,23 @@ impl ConnectionDriver {
     }
 
     fn shutdown_socket_once(&mut self) {
-        if let Some(stream) = self.shutdown.take() {
+        if let Some(socket) = self.shutdown.take() {
             #[cfg(test)]
             if let Some(observer) = &self.shutdown_observer {
                 observer.raw_shutdown_taken();
             }
-            let _ = stream.shutdown(Shutdown::Both);
+            let _ = socket.stream.shutdown(Shutdown::Both);
         }
     }
 
     fn take_and_abort_task_once(&mut self) -> Option<JoinHandle<Result<()>>> {
-        if let Some(task) = self.task.take() {
-            task.abort();
-            Some(task)
-        } else {
-            None
+        match self.task.take()? {
+            ConnectionTask::Spawned(task) => {
+                task.abort();
+                Some(task)
+            }
+            #[cfg(all(unix, feature = "blocking"))]
+            ConnectionTask::Exchange(_) => None,
         }
     }
 }
@@ -1113,14 +1250,7 @@ impl TransportLease {
     }
 
     pub(crate) fn poll_result(&mut self, context: &mut Context<'_>) -> Poll<Result<()>> {
-        let driver = self.driver_mut();
-        let Some(task) = driver.task_mut() else {
-            return Poll::Pending;
-        };
-        match Pin::new(task).poll(context) {
-            Poll::Ready(result) => Poll::Ready(driver.finish(result)),
-            Poll::Pending => Poll::Pending,
-        }
+        self.driver_mut().poll_task(context)
     }
 
     pub(crate) async fn abort_and_wait(mut self) -> Result<()> {
@@ -1487,12 +1617,7 @@ impl Transport {
                 let event = {
                     let deadline_wait = wait_for_deadline(deadline);
                     tokio::pin!(deadline_wait);
-                    let driver_wait = std::future::poll_fn(|context| {
-                        let Some(task) = driver.task_mut() else {
-                            return Poll::Pending;
-                        };
-                        Pin::new(task).poll(context)
-                    });
+                    let driver_wait = std::future::poll_fn(|context| driver.poll_task(context));
                     tokio::pin!(driver_wait);
                     tokio::select! {
                         biased;
@@ -1555,7 +1680,7 @@ impl Transport {
                             std::cmp::max(exchange_started, completed_at).checked_add(timeout)
                         });
                     }
-                    ExchangeEvent::Driver(driver_result) => match driver.finish(driver_result) {
+                    ExchangeEvent::Driver(driver_result) => match driver_result {
                         Ok(()) => continue,
                         Err(error) => break Err(error),
                     },
@@ -1620,7 +1745,10 @@ impl Transport {
                 // readiness syscall here, before it is handed out. The return
                 // path takes none: a connection that died in the pool is
                 // rejected here instead.
-                if !lease.is_live() || (lease.idle_for().is_some() && !lease.peer_is_open()) {
+                if !lease.is_live()
+                    || !lease.settle_idle_exchange()
+                    || (lease.idle_for().is_some() && !lease.peer_is_open())
+                {
                     TransportLease::new(
                         Arc::clone(&self.pool),
                         lease,
@@ -1637,9 +1765,7 @@ impl Transport {
                     Some(deadline) => {
                         tokio::select! {
                             biased;
-                            () = tokio::time::sleep_until(
-                                tokio::time::Instant::from_std(deadline)
-                            ) => None,
+                            () = wait_for_deadline(Some(deadline)) => None,
                             result = sender.ready() => Some(result),
                         }
                     }
@@ -1716,6 +1842,10 @@ impl Transport {
             deadlines,
         };
         match self.task_owner.clone() {
+            // A caller driving its own exchange establishes the connection too.
+            // Nothing about it belongs to a runtime until a task polls it.
+            #[cfg(all(unix, feature = "blocking"))]
+            Some(_) if drive::is_active() => establishment.establish().await,
             Some(owner) => {
                 // A caller that gives up drops the set, which aborts the
                 // establishment instead of leaving it to finish unobserved.
@@ -1756,6 +1886,47 @@ impl Establishment {
         if let Some(control) = &self.establishment_control {
             control.checkpoint(stage).await;
         }
+    }
+
+    /// Connect the socket and keep a handle that can shut it down.
+    async fn dial(
+        &self,
+        endpoint: &proxy::Endpoint,
+        target: &str,
+        checkpoint: Option<SessionCheckpoint>,
+    ) -> Result<(proxy::NetStream, Arc<ConnectedSocket>)> {
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() && checkpoint.is_none() && self.connector.dials_directly() {
+            let stream = connect::connect_on_caller(&endpoint.host, endpoint.port, target).await?;
+            let socket = ConnectedSocket::new(stream);
+            return Ok((
+                proxy::NetStream::Caller(drive::CallerStream::new(Arc::clone(&socket))),
+                socket,
+            ));
+        }
+        let stream = self
+            .connector
+            .connect_session(&endpoint.host, endpoint.port, target, checkpoint)
+            .await?
+            .into_std()
+            .map_err(|error| Error::connect(target, error))?;
+        #[cfg(all(unix, feature = "blocking"))]
+        if drive::is_active() {
+            let socket = ConnectedSocket::new(stream);
+            return Ok((
+                proxy::NetStream::Caller(drive::CallerStream::new(Arc::clone(&socket))),
+                socket,
+            ));
+        }
+        let shutdown = stream
+            .try_clone()
+            .map_err(|error| Error::connect(target, error))?;
+        let stream = tokio::net::TcpStream::from_std(stream)
+            .map_err(|error| Error::connect(target, error))?;
+        Ok((
+            proxy::NetStream::Runtime(stream),
+            ConnectedSocket::new(shutdown),
+        ))
     }
 
     async fn establish(&self) -> Result<ConnectionLease> {
@@ -1831,25 +2002,15 @@ impl Establishment {
                     port,
                 },
             };
-            let stream = self
-                .connector
-                .connect_session(
-                    &endpoint.host,
-                    endpoint.port,
+            let (stream, shutdown) = self
+                .dial(
+                    &endpoint,
                     target,
                     reservation
                         .as_ref()
                         .map(|reservation| reservation.checkpoint(SessionPhase::ConnectBlocked)),
                 )
                 .await?;
-            let stream = stream
-                .into_std()
-                .map_err(|error| Error::connect(target, error))?;
-            let shutdown = stream
-                .try_clone()
-                .map_err(|error| Error::connect(target, error))?;
-            let stream = tokio::net::TcpStream::from_std(stream)
-                .map_err(|error| Error::connect(target, error))?;
             let driver = ConnectionDriver::with_shutdown(Some(shutdown));
             #[cfg(test)]
             let driver =
@@ -1919,7 +2080,7 @@ impl Establishment {
                 };
                 tokio::select! {
                     biased;
-                    () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+                    () = wait_for_deadline(Some(deadline)) => {
                         let (timeout, total) = match source {
                             DeadlineSource::Read => (
                                 deadlines.connect_timeout.expect(
@@ -2267,6 +2428,8 @@ impl Body for OutgoingBody {
                 debug_assert!(body.upload_entered.is_entered());
                 let result = match stream.as_mut().poll_next(context) {
                     Poll::Pending => {
+                        #[cfg(all(unix, feature = "blocking"))]
+                        drive::expect_foreign_wake();
                         body.source = BodySource::Stream(stream);
                         Poll::Pending
                     }
@@ -2396,7 +2559,7 @@ mod tests {
             response_head,
             shutdown_observer,
         } = &driver;
-        let _: &Option<std::net::TcpStream> = shutdown;
+        let _: Option<&std::net::TcpStream> = shutdown.as_ref().map(|socket| &socket.stream);
         assert!(task.is_none());
         assert!(shutdown_observer.is_none());
         assert!(response_head.is_none());
