@@ -403,6 +403,10 @@ def register_adapter(owner: Any) -> weakref.ReferenceType[Any] | None:
     if type(owner) is not _HTTP_ADAPTER_FACADE_TYPE:
         return None
     key = id(owner)
+    with _REGISTRY_LOCK:
+        current = _REGISTRY.get(key)
+    if current is not None and current.reference() is owner:
+        return current.reference
     generation = _next_generation()
     result = _register_adapter_reference(owner, key, generation, None)
     return result if isinstance(result, weakref.ReferenceType) else None
@@ -459,6 +463,11 @@ _PYTHON_SESSION_OPERATIONS = frozenset(
 )
 
 
+# The adapter seam only implements "send" too. Constructing an adapter still
+# admits it, so that the proof dates from before user code could reach it.
+_PYTHON_ADAPTER_OPERATIONS = frozenset({"close", "construct"})
+
+
 def dispatch(
     group: str,
     subject: Any,
@@ -476,6 +485,14 @@ def dispatch(
     ):
         return NotImplemented
     if group in {"session", "adapter"}:
+        if (
+            group == "adapter"
+            and operation in _PYTHON_ADAPTER_OPERATIONS
+            and not getattr(_TRIAL_STATE, "depth", 0)
+        ):
+            if operation == "construct":
+                _admit(subject)
+            return NotImplemented
         _admit(subject)
     with owner_access(subject) as allowed:
         if not allowed:

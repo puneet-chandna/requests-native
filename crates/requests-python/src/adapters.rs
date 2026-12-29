@@ -1095,7 +1095,8 @@ fn behavior_proof_inner(
     } else {
         let mut members = Vec::new();
         for name in ["__func__", "fget", "fset", "fdel"] {
-            if let Ok(member) = value.getattr(name)
+            // Most values have none of these, and raising for each is slow.
+            if let Ok(Some(member)) = value.getattr_opt(name)
                 && !member.is_none()
             {
                 members.push((name.to_owned(), behavior_proof_inner(py, &member, visited)?));
@@ -1123,10 +1124,7 @@ fn behavior_proof(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Behavior
 /// Every adapter brings a new manager of the same classes. Recording a class
 /// visits everything it can reach; checking the record costs a fraction of that
 /// and establishes the same facts.
-fn shared_class_behavior(
-    py: Python<'_>,
-    class: &Bound<'_, PyAny>,
-) -> PyResult<Arc<BehaviorProof>> {
+fn shared_class_behavior(py: Python<'_>, class: &Bound<'_, PyAny>) -> PyResult<Arc<BehaviorProof>> {
     static SHARED: Mutex<Vec<Arc<BehaviorProof>>> = Mutex::new(Vec::new());
     const LIMIT: usize = 8;
     let lock = || {
@@ -2507,7 +2505,7 @@ fn manager_proof(
             "key_fn_by_scheme",
             "proxy_headers",
         ] {
-            if let Ok(mapping) = manager.getattr(name) {
+            if let Ok(Some(mapping)) = manager.getattr_opt(name) {
                 let proof = if matches!(name, "pool_classes_by_scheme" | "key_fn_by_scheme") {
                     let Some(proof) = routing_mapping_snapshot(&mapping)? else {
                         return Ok(None);
@@ -2559,6 +2557,13 @@ fn manager_proof(
 }
 
 fn object_items(value: &Bound<'_, PyAny>) -> PyResult<ObjectItems> {
+    // An exact dictionary iterates without building a Python view and tuples.
+    if let Ok(dictionary) = value.cast_exact::<PyDict>() {
+        return Ok(dictionary
+            .iter()
+            .map(|(key, value)| (key.unbind(), value.unbind()))
+            .collect());
+    }
     value
         .call_method0("items")?
         .try_iter()?
@@ -2579,7 +2584,9 @@ fn mapping_proof_inner(
     let mut behaviors = Vec::new();
     for (_, item) in &items {
         let item = item.bind(py);
-        if item.hasattr("items")? && visited.insert(object_identity(item)) {
+        if item.getattr_opt(intern!(py, "items"))?.is_some()
+            && visited.insert(object_identity(item))
+        {
             behaviors.push(BehaviorProof {
                 object: item.clone().unbind(),
                 details: Some(BehaviorDetails::Mapping(Box::new(mapping_proof_inner(
@@ -2683,14 +2690,7 @@ fn mapping_proof_is_pristine(
     if !same_object(py, value, proof.mapping.bind(py))? {
         return Ok(false);
     }
-    // An exact dictionary iterates without building a Python view and tuples.
-    let current = match value.cast_exact::<PyDict>() {
-        Ok(dictionary) => dictionary
-            .iter()
-            .map(|(key, value)| (key.unbind(), value.unbind()))
-            .collect(),
-        Err(_) => object_items(value)?,
-    };
+    let current = object_items(value)?;
     if current.len() != proof.items.len() {
         return Ok(false);
     }
