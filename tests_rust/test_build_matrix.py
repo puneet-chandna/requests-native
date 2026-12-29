@@ -32,6 +32,15 @@ def test_performance_ci_uses_the_local_command() -> None:
     assert "benchmarks.test_evaluate" in source_runs
 
 
+def test_publication_gate_installs_what_the_evidence_check_imports() -> None:
+    # The check imports the evaluator, and the runner's Python has only pip.
+    assert "from packaging" in (ROOT / "benchmarks/evaluate.py").read_text()
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
+    *_, install, check = workflow["jobs"]["publication-gates"]["steps"]
+    assert "packaging==" in install["run"]
+    assert "scripts/check_release_evidence.py" in check["run"]
+
+
 def test_every_job_uses_a_standard_github_hosted_runner() -> None:
     for path in (ROOT / ".github/workflows").glob("*.yml"):
         jobs = yaml.safe_load(path.read_text())["jobs"]
