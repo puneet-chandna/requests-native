@@ -13,7 +13,16 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
-_TRIAL_STATE = threading.local()
+
+class _TrialState(threading.local):
+    """Dispatch state, with the values of a thread that never changed them."""
+
+    depth = 0
+    suspended = 0
+    native_dispatch_groups: tuple[str, ...] = ()
+
+
+_TRIAL_STATE = _TrialState()
 _REGISTRY_LOCK = threading.RLock()
 _REGISTRY_PID = os.getpid()
 _GENERATIONS = itertools.count(1)
@@ -33,7 +42,7 @@ class _OwnerTransitionToken:
     quiescent: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(eq=False)
 class _OwnerRegistrationReservation:
     token: object
     epoch: int
@@ -49,7 +58,7 @@ _OWNER_ACTIVITY_EPOCHS: dict[int, int] = {}
 
 
 def _trial_enabled() -> bool:
-    return bool(getattr(_TRIAL_STATE, "depth", 0))
+    return bool(_TRIAL_STATE.depth)
 
 
 class suspend_dispatch:
@@ -58,7 +67,7 @@ class suspend_dispatch:
     __slots__ = ("_previous",)
 
     def __enter__(self) -> None:
-        self._previous = getattr(_TRIAL_STATE, "suspended", 0)
+        self._previous = _TRIAL_STATE.suspended
         _TRIAL_STATE.suspended = self._previous + 1
 
     def __exit__(self, *_exception: object) -> None:
@@ -202,7 +211,7 @@ def _transient_caller_module():
 def rust_public_trial():
     """Privately opt exact Requests facades into the Task 17 native path."""
 
-    previous_depth = getattr(_TRIAL_STATE, "depth", 0)
+    previous_depth = _TRIAL_STATE.depth
     _TRIAL_STATE.depth = previous_depth + 1
     _ensure_process()
     try:
@@ -402,7 +411,7 @@ def register_adapter(owner: Any) -> weakref.ReferenceType[Any] | None:
 
 def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
     _ensure_process()
-    if getattr(_TRIAL_STATE, "suspended", False):
+    if _TRIAL_STATE.suspended:
         return None
     if not _is_exact_owner(owner):
         return None
@@ -437,23 +446,10 @@ def close_owner(owner: Any) -> None:
             del _REGISTRY[key]
 
 
-# The session seam only implements "send". These run on every request, so they
-# skip the admission bookkeeping that "send" performs anyway.
-_PYTHON_SESSION_OPERATIONS = frozenset(
-    {
-        "get_adapter",
-        "get_redirect_target",
-        "merge_environment_settings",
-        "prepare_request",
-        "request",
-        "resolve_redirects",
-    }
-)
-
-
-# The adapter seam only implements "send" too. The first send admits an adapter,
-# and only if its pool manager is still as the constructor left it.
-_PYTHON_ADAPTER_OPERATIONS = frozenset({"close", "construct"})
+# Both seams only implement "send". An owner's first send admits it, and for an
+# adapter only if its pool manager is still as the constructor left it. Every
+# other operation runs in Python, so outside a trial it skips the bookkeeping.
+_NATIVE_OPERATION = "send"
 
 
 def dispatch(
@@ -463,22 +459,11 @@ def dispatch(
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
 ) -> Any:
-    if not getattr(_TRIAL_STATE, "depth", 0) and (
-        group not in {"session", "adapter"}
-        or (group == "session" and operation in _PYTHON_SESSION_OPERATIONS)
-    ):
+    if operation != _NATIVE_OPERATION and not _TRIAL_STATE.depth:
         return NotImplemented
-    if getattr(_TRIAL_STATE, "suspended", False) or group in getattr(
-        _TRIAL_STATE, "native_dispatch_groups", ()
-    ):
+    if _TRIAL_STATE.suspended or group in _TRIAL_STATE.native_dispatch_groups:
         return NotImplemented
-    if group in {"session", "adapter"}:
-        if (
-            group == "adapter"
-            and operation in _PYTHON_ADAPTER_OPERATIONS
-            and not getattr(_TRIAL_STATE, "depth", 0)
-        ):
-            return NotImplemented
+    if group == "session" or group == "adapter":
         _admit(subject)
     with owner_access(subject) as allowed:
         if not allowed:
@@ -486,7 +471,7 @@ def dispatch(
         from . import _requests_rust
 
         seam = getattr(_requests_rust, f"_{group}_facade_trial")
-        previous_groups = getattr(_TRIAL_STATE, "native_dispatch_groups", ())
+        previous_groups = _TRIAL_STATE.native_dispatch_groups
         _TRIAL_STATE.native_dispatch_groups = (*previous_groups, group)
         try:
             return seam(subject, operation, args, kwargs)
