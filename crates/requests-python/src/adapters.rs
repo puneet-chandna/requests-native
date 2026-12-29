@@ -266,6 +266,17 @@ struct ManagerPoolsProof {
     pool_container: MappingProof,
     visible_pools: Vec<(Py<PyAny>, Py<PyAny>)>,
     visible_pool_count: usize,
+    route: OnceLock<PoolRoute>,
+}
+
+/// The lookup that last selected the most recently used visible pool.
+///
+/// Repeating it returns the same pool and leaves the container's order as it
+/// is, so an unchanged container answers for `connection_from_url`.
+struct PoolRoute {
+    /// Scheme and authority, the only parts of the url the lookup reads.
+    origin: String,
+    dependencies: [Option<Py<PyAny>>; 3],
 }
 
 #[derive(Clone)]
@@ -2297,7 +2308,133 @@ fn manager_pools_proof(manager: &Bound<'_, PyAny>) -> PyResult<ManagerPoolsProof
         pool_container,
         visible_pools,
         visible_pool_count,
+        route: OnceLock::new(),
     })
+}
+
+fn url_origin(url: &str) -> Option<&str> {
+    let authority = url.find("://")? + 3;
+    let end = url[authority..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(url.len(), |index| authority + index);
+    Some(&url[..end])
+}
+
+/// Module state `connection_from_url` reads that admission does not cover.
+fn route_dependencies(py: Python<'_>, origin: &str) -> PyResult<[Option<Py<PyAny>>; 3]> {
+    let globals = py.import(intern!(py, "urllib3.poolmanager"))?.dict();
+    let ports = globals.get_item(intern!(py, "port_by_scheme"))?;
+    let scheme = if origin
+        .get(..6)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https:"))
+    {
+        intern!(py, "https")
+    } else {
+        intern!(py, "http")
+    };
+    let port = ports
+        .as_ref()
+        .and_then(|ports| ports.cast_exact::<PyDict>().ok())
+        .map(|ports| ports.get_item(scheme))
+        .transpose()?
+        .flatten();
+    Ok([
+        globals
+            .get_item(intern!(py, "parse_url"))?
+            .map(Bound::unbind),
+        ports.map(Bound::unbind),
+        port.map(Bound::unbind),
+    ])
+}
+
+fn route_matches(py: Python<'_>, route: &PoolRoute, origin: &str) -> PyResult<bool> {
+    if route.origin != origin {
+        return Ok(false);
+    }
+    let current = route_dependencies(py, origin)?;
+    Ok(current
+        .iter()
+        .zip(&route.dependencies)
+        .all(|pair| match pair {
+            (Some(current), Some(recorded)) => current.is(recorded),
+            _ => false,
+        }))
+}
+
+/// Return the pool `connection_from_url` would, when the recorded container
+/// proves that calling it again could not change anything.
+fn routed_direct_pool<'py>(
+    identity: usize,
+    expected_lifecycle_epoch: u64,
+    manager: &Bound<'py, PyAny>,
+    url: &str,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let py = manager.py();
+    let Some(origin) = url_origin(url) else {
+        return Ok(None);
+    };
+    let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
+    let recorded = {
+        let table = registry
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
+        match table.get(&identity) {
+            Some(entry)
+                if entry.lifecycle_epoch == expected_lifecycle_epoch
+                    && entry.manager.proof.manager.as_ptr() == manager.as_ptr() =>
+            {
+                Arc::clone(&entry.manager.pools)
+            }
+            _ => return Ok(None),
+        }
+    };
+    let (Some(route), Some((_, pool))) = (recorded.route.get(), recorded.visible_pools.last())
+    else {
+        return Ok(None);
+    };
+    if !route_matches(py, route, origin)?
+        || !manager_pools_proof_is_pristine(py, manager, recorded.as_ref())?
+    {
+        return Ok(None);
+    }
+    Ok(Some(pool.bind(py).clone()))
+}
+
+fn record_direct_route(
+    identity: usize,
+    manager: &Bound<'_, PyAny>,
+    url: &str,
+    pool: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let py = manager.py();
+    let Some(origin) = url_origin(url) else {
+        return Ok(());
+    };
+    let registry = ADAPTER_POOLS.get_or_init(|| Mutex::new(HashMap::new()));
+    let recorded = {
+        let table = registry
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("adapter pool table lock poisoned"))?;
+        match table.get(&identity) {
+            Some(entry) if entry.manager.proof.manager.as_ptr() == manager.as_ptr() => {
+                Arc::clone(&entry.manager.pools)
+            }
+            _ => return Ok(()),
+        }
+    };
+    if recorded
+        .visible_pools
+        .last()
+        .is_some_and(|(_, last)| last.bind(py).is(pool))
+    {
+        // Another origin that selects the same pool, such as one with
+        // credentials, takes the full lookup.
+        let _ = recorded.route.set(PoolRoute {
+            origin: origin.to_owned(),
+            dependencies: route_dependencies(py, origin)?,
+        });
+    }
+    Ok(())
 }
 
 fn stable_manager_pools_proof(
@@ -4394,15 +4531,28 @@ fn native_adapter_leaf(
         }
         python_pool
     } else {
-        let manager = adapter.getattr("poolmanager")?;
-        let python_pool = manager.call_method1("connection_from_url", (&input.url,))?;
-        if !record_visible_direct_manager(selection.identity, selection.lifecycle_epoch, &manager)?
-        {
-            return Err(PyRuntimeError::new_err(
-                "adapter pool state changed after native send commitment",
-            ));
+        let manager = adapter.getattr(intern!(py, "poolmanager"))?;
+        if let Some(pool) = routed_direct_pool(
+            selection.identity,
+            selection.lifecycle_epoch,
+            &manager,
+            &input.url,
+        )? {
+            pool
+        } else {
+            let python_pool = manager.call_method1("connection_from_url", (&input.url,))?;
+            if !record_visible_direct_manager(
+                selection.identity,
+                selection.lifecycle_epoch,
+                &manager,
+            )? {
+                return Err(PyRuntimeError::new_err(
+                    "adapter pool state changed after native send commitment",
+                ));
+            }
+            record_direct_route(selection.identity, &manager, &input.url, &python_pool)?;
+            python_pool
         }
-        python_pool
     };
     let retry_object = adapter.getattr("max_retries")?;
     let mut retry_state = RetryState::with_history(
