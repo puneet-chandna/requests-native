@@ -16,6 +16,19 @@ Unreleased
   bytes, and streamed chunks are copied once.
 - Reading a compressed raw response to its end with a decoder from urllib3 1.26
   no longer fails.
+- **Security:** a server that answered before it had read the whole upload could
+  receive the next request, with its headers, as part of the first one's body.
+  A connection with unsent bytes is now never given to another request. Python
+  requests in 1.1.0 and earlier are affected, and Rust requests that set
+  ``python_header_names``.
+- Blocking requests, and so Python requests, send the rest of an answered
+  upload before returning the response, as Requests does. An early answer is
+  also delivered when the server then hangs up.
+- The read timeout starts when the server has taken the request, not when the
+  request was handed over to be sent.
+- ``raw.read()`` without a size raises for a truncated body instead of returning
+  the part that arrived.
+- A forked child no longer shuts down connections that its parent still uses.
 
 
 Requests Native 1.1.0 (2026-12-29)

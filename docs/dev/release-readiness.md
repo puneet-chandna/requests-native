@@ -10,16 +10,17 @@ means 10% faster. The order alternated between rounds.
 
 | Case | Small body (128 B) | Large body (256 KiB) |
 | --- | --- | --- |
-| Reused connection, buffered | 1.35–1.36 | 1.40–1.42 |
-| Reused connection, streamed | 1.33–1.53 | 1.12–1.18 |
-| One-off, buffered | 0.99–1.00 | 1.07–1.09 |
-| One-off, streamed | 0.99–1.00 | 0.94–0.95 |
+| Reused connection, buffered | 1.25–1.46 | 1.28–1.56 |
+| Reused connection, streamed | 1.28–1.58 | 1.09–1.29 |
+| One-off, buffered | 0.94–1.02 | 1.05–1.12 |
+| One-off, streamed | 0.93–1.03 | 0.92–0.97 |
 
-Each range covers one and four callers. The Rust blocking client took 17–18 µs
-for a pooled 128-byte request against a minimal server, compared with 37–39 µs
-for 1.1.0, both pinned to one core. Async code was not changed.
+Each range covers three runs with one and four callers. The Rust blocking
+client took 20–21 µs for a pooled 128-byte request against a minimal server,
+compared with 42 µs for 1.1.0, both pinned to one core. Async requests were not
+made faster.
 
-This is one machine and one run, not a release qualification. Loopback has no
+This is one machine, not a release qualification. Loopback has no
 network delay. With real network delay the difference between the clients is a
 smaller share of each request.
 
