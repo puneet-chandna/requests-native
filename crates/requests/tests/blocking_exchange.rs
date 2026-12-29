@@ -375,28 +375,169 @@ fn large_bodies_survive_a_peer_that_stops_reading_to_write() {
     );
 }
 
+/// Read a request head and whatever part of the body came with it.
+fn read_head(stream: &mut TcpStream) -> io::Result<String> {
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut byte = [0_u8; 1];
+        stream.read_exact(&mut byte)?;
+        head.push(byte[0]);
+    }
+    Ok(String::from_utf8(head).expect("ASCII request head"))
+}
+
+const EARLY_ANSWER: &[u8] = b"HTTP/1.1 413 Too Large\r\nContent-Length: 3\r\n\r\nbig";
+
 #[test]
-fn an_early_answer_to_a_large_upload_is_delivered() {
+fn an_early_answer_is_delivered_when_the_peer_stops_reading() {
     let server = serve(|_, stream| {
-        let mut head = Vec::new();
-        while !head.ends_with(b"\r\n\r\n") {
-            let mut byte = [0_u8; 1];
-            stream.read_exact(&mut byte)?;
-            head.push(byte[0]);
+        if read_head(stream)?.starts_with("GET") {
+            return answer(stream, b"ok");
         }
-        stream.write_all(b"HTTP/1.1 413 Too Large\r\nContent-Length: 0\r\n\r\n")?;
-        thread::sleep(Duration::from_millis(500));
-        stream.shutdown(Shutdown::Both)
+        stream.write_all(EARLY_ANSWER)?;
+        thread::sleep(BOUND);
+        Ok(())
     });
+    let client = Client::new().unwrap();
     let started = Instant::now();
-    let response = Client::new()
-        .unwrap()
+    let response = client
         .post(&server.url)
         .body(vec![0_u8; 32 * 1024 * 1024])
         .send()
         .unwrap();
     assert_eq!(response.status(), 413);
-    assert!(started.elapsed() < Duration::from_millis(480));
+    assert_eq!(&response.bytes().unwrap()[..], b"big");
+    // The rest of the upload is still owed on that connection.
+    let next = client.get(&server.url).send().unwrap();
+    assert_eq!(&next.bytes().unwrap()[..], b"ok");
+    assert_eq!(server.connections(), 2);
+    assert!(
+        started.elapsed() < BOUND / 2,
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+// Windows discards what it received when the peer resets a connection.
+#[cfg(unix)]
+#[test]
+fn an_early_answer_is_delivered_when_the_peer_hangs_up() {
+    let server = serve(|number, stream| {
+        read_head(stream)?;
+        thread::sleep(Duration::from_millis(number as u64 % 3));
+        // One write: closing with unread bytes discards what is not yet sent.
+        stream.write_all(
+            b"HTTP/1.1 413 Too Large\r\nConnection: close\r\nContent-Length: 3\r\n\r\nbig",
+        )
+    });
+    let client = Client::new().unwrap();
+    for size in [1024 * 1024, 16 * 1024 * 1024] {
+        for _ in 0..10 {
+            let response = client
+                .post(&server.url)
+                .body(vec![0_u8; size])
+                .send()
+                .unwrap();
+            assert_eq!(response.status(), 413);
+            assert_eq!(&response.bytes().unwrap()[..], b"big");
+        }
+    }
+}
+
+#[test]
+fn an_answered_upload_is_finished_before_the_next_request() {
+    const SIZE: usize = 16 * 1024 * 1024;
+    let (report, reports) = mpsc::channel();
+    let report = std::sync::Mutex::new(report);
+    let server = serve(move |_, stream| {
+        while let Ok(head) = read_head(stream) {
+            if head.starts_with("GET") {
+                answer(stream, b"ok")?;
+                continue;
+            }
+            stream.write_all(EARLY_ANSWER)?;
+            thread::sleep(Duration::from_millis(100));
+            let mut body = vec![0; SIZE];
+            stream.read_exact(&mut body)?;
+            let intact = body.iter().all(|byte| *byte == 7);
+            report.lock().unwrap().send(intact).unwrap();
+        }
+        Ok(())
+    });
+    let client = Client::new().unwrap();
+    for names in [None, Some(vec!["X-Spelling".to_owned()])] {
+        let named = |request: requests_native::blocking::RequestBuilder| match &names {
+            Some(names) => request.python_header_names(names.clone()),
+            None => request,
+        };
+        let response = named(client.post(&server.url).body(vec![7_u8; SIZE]))
+            .send()
+            .unwrap();
+        assert_eq!(&response.bytes().unwrap()[..], b"big");
+        assert!(reports.recv_timeout(BOUND).unwrap(), "upload differs");
+        let next = named(client.get(&server.url)).send().unwrap();
+        assert_eq!(&next.bytes().unwrap()[..], b"ok");
+    }
+    assert_eq!(server.connections(), 1);
+}
+
+#[test]
+fn the_read_timeout_starts_when_the_peer_has_taken_the_request() {
+    const SIZE: usize = 16 * 1024 * 1024;
+    let server = serve(|_, stream| {
+        read_head(stream)?;
+        // Take longer than the timeout in total, but never pause that long.
+        let mut body = vec![0; SIZE / 16];
+        for _ in 0..16 {
+            stream.read_exact(&mut body)?;
+            thread::sleep(Duration::from_millis(60));
+        }
+        answer(stream, b"ok")
+    });
+    let response = Client::new()
+        .unwrap()
+        .post(&server.url)
+        .body(vec![0_u8; SIZE])
+        .timeout(read_timeout(Duration::from_millis(400)))
+        .send()
+        .unwrap();
+    assert_eq!(&response.bytes().unwrap()[..], b"ok");
+}
+
+#[test]
+fn a_write_that_fails_without_an_answer_is_an_error() {
+    let server = serve(|_, stream| {
+        read_head(stream)?;
+        stream.shutdown(Shutdown::Both)
+    });
+    let started = Instant::now();
+    Client::new()
+        .unwrap()
+        .post(&server.url)
+        .body(vec![0_u8; 16 * 1024 * 1024])
+        .send()
+        .err()
+        .expect("nothing answered the request");
+    assert!(started.elapsed() < BOUND / 2);
+}
+
+#[test]
+fn a_connection_that_fails_while_it_is_established_is_an_error() {
+    // Closing with unread bytes resets the connection.
+    let server = serve(|_, _| Ok(()));
+    for scheme in ["http", "https"] {
+        let url = server.url.replace("http", scheme);
+        for _ in 0..20 {
+            let started = Instant::now();
+            Client::new()
+                .unwrap()
+                .get(&url)
+                .send()
+                .err()
+                .expect("nothing answered the request");
+            assert!(started.elapsed() < BOUND / 2);
+        }
+    }
 }
 
 /// A body whose chunks come from another thread, one at a time.
@@ -443,6 +584,41 @@ impl AsyncBody for ProducedBody {
         }
         Poll::Pending
     }
+}
+
+#[test]
+fn a_streamed_upload_is_finished_after_an_early_answer() {
+    let (report, reports) = mpsc::channel();
+    let report = std::sync::Mutex::new(report);
+    let server = serve(move |_, stream| {
+        while let Ok(head) = read_head(stream) {
+            if head.starts_with("GET") {
+                answer(stream, b"ok")?;
+                continue;
+            }
+            stream.write_all(EARLY_ANSWER)?;
+            let mut body = Vec::new();
+            while !body.ends_with(b"0\r\n\r\n") {
+                let mut byte = [0_u8; 1];
+                stream.read_exact(&mut byte)?;
+                body.push(byte[0]);
+            }
+            let chunks = String::from_utf8_lossy(&body).matches("chunk").count();
+            report.lock().unwrap().send(chunks).unwrap();
+        }
+        Ok(())
+    });
+    let client = Client::new().unwrap();
+    let response = client
+        .post(&server.url)
+        .body(BodySource::Stream(Box::pin(ProducedBody::new(30))))
+        .send()
+        .unwrap();
+    assert_eq!(&response.bytes().unwrap()[..], b"big");
+    let next = client.get(&server.url).send().unwrap();
+    assert_eq!(&next.bytes().unwrap()[..], b"ok");
+    assert_eq!(reports.recv_timeout(BOUND).unwrap(), 30);
+    assert_eq!(server.connections(), 1);
 }
 
 #[test]

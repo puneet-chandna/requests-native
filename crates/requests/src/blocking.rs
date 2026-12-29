@@ -1024,7 +1024,8 @@ impl ResponseBody {
                     frames.push(frame);
                 }
                 Ok(false) => break,
-                Err(error) if frames.is_empty() => return Err(error),
+                // A read of the whole body has no later read to report it.
+                Err(error) if frames.is_empty() || amount.is_none() => return Err(error),
                 Err(error) => {
                     // The next read reports it, after these bytes.
                     self.pending_error = Some(error);

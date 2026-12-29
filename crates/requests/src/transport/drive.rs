@@ -257,6 +257,10 @@ pub(crate) struct CallerSocket {
     /// The turn in which a read last emptied the socket.
     drained: u64,
     write_blocked: bool,
+    /// Why the peer takes no more bytes, until everything it sent is read.
+    write_error: Option<io::Error>,
+    /// Whether nothing is left to read after a failed write.
+    exhausted: bool,
 }
 
 impl CallerStream {
@@ -301,7 +305,25 @@ impl CallerSocket {
             write_timeout: None,
             drained: 0,
             write_blocked: false,
+            write_error: None,
+            exhausted: false,
         }
+    }
+
+    /// Fail a write only after the peer's answer was read.
+    ///
+    /// A peer may answer and hang up before it took the whole request. The
+    /// answer has arrived by the time a write notices that, and Requests
+    /// delivers it.
+    fn poll_failed_write(&mut self, turn: Turn) -> Poll<io::Result<usize>> {
+        // A read would have used up the permission to block, so whoever writes
+        // here, such as a TLS handshake, waits for nothing but the write.
+        if (self.exhausted || turn.may_block)
+            && let Some(error) = self.write_error.take()
+        {
+            return Poll::Ready(Err(error));
+        }
+        Poll::Pending
     }
 
     fn poll_read(&mut self, turn: Turn, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
@@ -314,13 +336,19 @@ impl CallerSocket {
         if !block && !turn.thorough && self.drained == turn.number {
             return Poll::Pending;
         }
+        let mut unbounded = None;
         if block {
             let timeout = Some(limit(turn.tick, turn.deadline));
             if self.read_timeout != timeout {
-                self.socket.stream.set_read_timeout(timeout)?;
-                self.read_timeout = timeout;
+                // macOS refuses this for a socket the peer has reset, which can
+                // still hold bytes to read.
+                match self.socket.stream.set_read_timeout(timeout) {
+                    Ok(()) => self.read_timeout = timeout,
+                    Err(error) => unbounded = Some(error),
+                }
             }
         }
+        let block = block && unbounded.is_none();
         self.socket.set_blocking(block)?;
         let space = buffer.initialize_unfilled_to(buffer.remaining().min(MAXIMUM_READ));
         let capacity = space.len();
@@ -330,6 +358,9 @@ impl CallerSocket {
                 turn.may_block = false;
                 turn.waited = result.as_ref().err().is_some_and(is_unfinished);
             });
+        }
+        if self.write_error.is_some() && !matches!(result, Ok(1..)) {
+            self.exhausted = true;
         }
         match result {
             Ok(read) => {
@@ -342,6 +373,9 @@ impl CallerSocket {
                 Poll::Ready(Ok(()))
             }
             Err(error) if is_unfinished(&error) => {
+                if let Some(error) = unbounded {
+                    return Poll::Ready(Err(error));
+                }
                 if !block {
                     self.drained = turn.number;
                 }
@@ -353,12 +387,18 @@ impl CallerSocket {
 
     fn poll_write(&mut self, turn: Turn, bytes: &[u8]) -> Poll<io::Result<usize>> {
         update(|turn| turn.reached_socket = true);
-        let block = turn.may_block && self.write_blocked;
+        if self.write_error.is_some() {
+            return self.poll_failed_write(turn);
+        }
+        let mut block = turn.may_block && self.write_blocked;
         if block {
             let timeout = Some(limit(turn.tick.min(MAXIMUM_WRITE_WAIT), turn.deadline));
             if self.write_timeout != timeout {
-                self.socket.stream.set_write_timeout(timeout)?;
-                self.write_timeout = timeout;
+                match self.socket.stream.set_write_timeout(timeout) {
+                    Ok(()) => self.write_timeout = timeout,
+                    // The write itself reports what is wrong with the socket.
+                    Err(_) => block = false,
+                }
             }
         }
         self.socket.set_blocking(block)?;
@@ -383,7 +423,16 @@ impl CallerSocket {
                 self.write_blocked = true;
                 Poll::Pending
             }
-            Err(error) => Poll::Ready(Err(error)),
+            Err(error) => {
+                self.write_blocked = false;
+                self.write_error = Some(error);
+                self.exhausted = false;
+                self.drained = 0;
+                self.socket.write_failed.store(true, Ordering::Relaxed);
+                // Whatever the peer sent before is read first.
+                update(|turn| turn.may_block = false);
+                Poll::Pending
+            }
         }
     }
 }

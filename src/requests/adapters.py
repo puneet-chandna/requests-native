@@ -79,6 +79,7 @@ if typing.TYPE_CHECKING:
     from . import _types as _t
     from .models import PreparedRequest
 
+from ._rust_public import admit_sender as _public_facade_admit_sender
 from ._rust_public import close_owner as _close_public_facade_owner
 from ._rust_public import dispatch as _public_facade_dispatch
 from ._rust_public import owner_access as _public_facade_owner_access
@@ -864,6 +865,7 @@ def _trial_http_adapter_send(
     cert: _t.CertType = None,
     proxies: dict[str, str] | None = None,
 ) -> Response:
+    _public_facade_admit_sender(self)
     with _public_facade_owner_access(self) as allowed:
         if allowed:
             result = _public_facade_dispatch(

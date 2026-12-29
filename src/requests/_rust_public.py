@@ -24,6 +24,7 @@ class _TrialState(threading.local):
 
 _TRIAL_STATE = _TrialState()
 _REGISTRY_LOCK = threading.RLock()
+_ADMISSION_LOCK = threading.RLock()
 _REGISTRY_PID = os.getpid()
 _GENERATIONS = itertools.count(1)
 _ACTIVITY_EPOCHS = itertools.count(1)
@@ -154,12 +155,13 @@ def owner_transition(owner: Any):
 def _ensure_process() -> None:
     global _ACTIVITY_EPOCHS, _GENERATIONS, _OWNER_ACCESSES, _OWNER_ACTIVITY_EPOCHS
     global _OWNER_REGISTRATIONS, _OWNER_TRANSITIONS
-    global _REGISTRY, _REGISTRY_LOCK, _REGISTRY_PID
+    global _ADMISSION_LOCK, _REGISTRY, _REGISTRY_LOCK, _REGISTRY_PID
     current_pid = os.getpid()
     if current_pid == _REGISTRY_PID:
         return
     _REGISTRY_PID = current_pid
     _REGISTRY_LOCK = threading.RLock()
+    _ADMISSION_LOCK = threading.RLock()
     _REGISTRY = {}
     _OWNER_TRANSITIONS = {}
     _OWNER_ACCESSES = {}
@@ -437,6 +439,22 @@ def _admit(owner: Any, *, rotate: bool = False) -> _FacadeEntry | None:
     return entry
 
 
+def admit_sender(owner: Any) -> None:
+    """Admit the owner of a send, one owner at a time.
+
+    Threads may share a new session and send at once. A registration gives up
+    when it notices any of them, and the Python fallback that follows opens a
+    visible pool, which would keep the adapter off the native transport forever.
+    Callers that track their access must therefore start doing so afterwards.
+    """
+
+    _ensure_process()
+    entry = _REGISTRY.get(id(owner))
+    if entry is None or entry.reference() is not owner:
+        with _ADMISSION_LOCK:
+            _admit(owner)
+
+
 def close_owner(owner: Any) -> None:
     _ensure_process()
     key = id(owner)
@@ -464,7 +482,7 @@ def dispatch(
     if _TRIAL_STATE.suspended or group in _TRIAL_STATE.native_dispatch_groups:
         return NotImplemented
     if group == "session" or group == "adapter":
-        _admit(subject)
+        admit_sender(subject)
     with owner_access(subject) as allowed:
         if not allowed:
             return NotImplemented
