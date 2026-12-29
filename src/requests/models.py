@@ -108,6 +108,19 @@ CONTENT_CHUNK_SIZE: int = 10 * 1024
 ITER_CHUNK_SIZE: int = 512
 
 
+class _JoinedChunkSize(int):
+    """A chunk size for ``Response.content``, which joins the chunks.
+
+    The native transport may then return a larger chunk. Nothing else sees it.
+    """
+
+    _requests_joins_chunks = True
+
+
+_DEFAULT_CONTENT_CHUNK_SIZE = CONTENT_CHUNK_SIZE
+_JOINED_CONTENT_CHUNK_SIZE = _JoinedChunkSize(CONTENT_CHUNK_SIZE)
+
+
 _URLENCODE = urlencode
 
 
@@ -1128,7 +1141,16 @@ class Response:
             if self.status_code == 0 or self.raw is None:
                 self._content = None
             else:
-                self._content = b"".join(self.iter_content(CONTENT_CHUNK_SIZE)) or b""
+                chunk_size = CONTENT_CHUNK_SIZE
+                if (
+                    chunk_size is _DEFAULT_CONTENT_CHUNK_SIZE
+                    and type(self) is Response
+                    and Response.iter_content is _ITER_CONTENT
+                    and "iter_content" not in self.__dict__
+                    and type(self.raw) is _native_raw_type()
+                ):
+                    chunk_size = _JOINED_CONTENT_CHUNK_SIZE
+                self._content = b"".join(self.iter_content(chunk_size)) or b""
 
         self._content_consumed = True
         # don't need to release the connection; that's been handled by urllib3
@@ -1277,3 +1299,14 @@ class Response:
         release_conn = getattr(self.raw, "release_conn", None)
         if release_conn is not None:
             release_conn()
+
+
+_ITER_CONTENT = Response.iter_content
+
+
+def _native_raw_type() -> Any:
+    try:
+        from . import _requests_rust
+    except ImportError:
+        return None
+    return getattr(_requests_rust, "NativeAdapterRaw", None)

@@ -969,6 +969,59 @@ impl ResponseBody {
             .await
     }
 
+    /// How many bytes are left according to the declared length.
+    #[doc(hidden)]
+    pub fn declared_remaining(&self) -> Option<u64> {
+        let buffered = self.remainder.as_ref().map_or(0, Bytes::len);
+        let expected = match &self.inner {
+            Some(body) if !self.terminal => body.declared_remaining()?,
+            _ => 0,
+        };
+        expected.checked_add(u64::try_from(buffered).ok()?)
+    }
+
+    /// Read at most one transport frame without copying it. An empty result
+    /// means that the body has ended.
+    #[doc(hidden)]
+    pub async fn next_frame_async(
+        mut self,
+        maximum: usize,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Bytes)> {
+        if self.remainder.is_none() {
+            if let Some(error) = self.pending_error.take() {
+                return Err(error);
+            }
+            let Some(body) = self.inner.as_mut().filter(|_| !self.terminal) else {
+                self.terminal = true;
+                return Ok((self, Bytes::new()));
+            };
+            let frame = loop {
+                match poll_fn(|context| Pin::new(&mut *body).poll_next(context)).await {
+                    Some(Ok(frame)) if frame.is_empty() => {}
+                    frame => break frame,
+                }
+            };
+            match frame {
+                Some(Ok(frame)) => self.remainder = Some(frame),
+                Some(Err(error)) => {
+                    self.terminal = true;
+                    return Err(io::Error::other(error));
+                }
+                None => {
+                    self.terminal = true;
+                    self.inner = None;
+                    return Ok((self, Bytes::new()));
+                }
+            }
+        }
+        let available = self.remainder.as_ref().map_or(0, Bytes::len).min(maximum);
+        let bytes = self
+            .take_received(available, allow_encoded_completion)
+            .unwrap_or_default();
+        Ok((self, bytes))
+    }
+
     async fn read_async_inner(
         mut self,
         amount: Option<usize>,

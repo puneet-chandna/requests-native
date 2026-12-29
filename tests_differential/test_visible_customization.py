@@ -370,3 +370,200 @@ side_effects = list(calls)
     assert oracle.observations["exception"] is None, oracle.observations
     for part in ("exception", "result", "side_effects"):
         assert rewrite.observations[part] == oracle.observations[part]
+
+
+_WHOLE_BODIES = {
+    "declared": "",
+    "partial_first": """
+def prepare(response):
+    response.raw.read(5)
+""",
+    "decoding_partial_first": """
+def prepare(response):
+    response.raw.read(5, decode_content=True)
+""",
+    "iterated_first": """
+def prepare(response):
+    next(response.iter_content(3))
+""",
+    "raw_read_replaced": """
+def prepare(response):
+    original = response.raw.read
+    def read(*args, **kwargs):
+        chunk = original(*args, **kwargs)
+        calls.append(["read", len(chunk)])
+        return chunk
+    response.raw.read = read
+""",
+    "raw_stream_replaced": """
+def prepare(response):
+    original = response.raw.stream
+    def stream(*args, **kwargs):
+        for chunk in original(*args, **kwargs):
+            calls.append(["stream", len(chunk)])
+            yield chunk
+    response.raw.stream = stream
+""",
+    "iter_content_on_instance": """
+def prepare(response):
+    original = response.iter_content
+    def iter_content(chunk_size):
+        calls.append([type(chunk_size).__name__, chunk_size])
+        for chunk in original(chunk_size):
+            calls.append(["chunk", len(chunk)])
+            yield chunk
+    response.iter_content = iter_content
+""",
+    "iter_content_on_class": """
+original_iter_content = requests.Response.iter_content
+def iter_content(self, chunk_size=1, decode_unicode=False):
+    for chunk in original_iter_content(self, chunk_size, decode_unicode):
+        calls.append(["chunk", len(chunk)])
+        yield chunk
+requests.Response.iter_content = iter_content
+""",
+    "chunk_size_changed": "requests.models.CONTENT_CHUNK_SIZE = 7000",
+    "chunk_size_invalid": 'requests.models.CONTENT_CHUNK_SIZE = "large"',
+}
+
+
+@pytest.mark.parametrize("name", _WHOLE_BODIES)
+def test_whole_bodies_match_upstream(name):
+    chunked_differs = name.endswith("_first") or name == "raw_read_replaced"
+    source = (
+        f"SKIPPED = {['/chunked'] if chunked_differs else []}"
+        r"""
+import gzip
+import hashlib
+import socket
+import threading
+
+import requests
+
+body = bytes(index % 251 for index in range(300_000))
+packed = gzip.compress(body)
+length = b"Content-Length: %d\r\n"
+replies = {
+    "/small": length % 9 + b"\r\n" + body[:9],
+    "/edge": length % 10240 + b"\r\n" + body[:10240],
+    "/large": length % len(body) + b"\r\n" + body,
+    "/huge": length % (len(body) * 15) + b"\r\n" + body * 15,
+    "/packed": b"Content-Encoding: gzip\r\n" + length % len(packed) + b"\r\n" + packed,
+    "/chunked": b"Transfer-Encoding: chunked\r\n\r\n%x\r\n" % len(body)
+    + body
+    + b"\r\n0\r\n\r\n",
+    "/until-close": b"Connection: close\r\n\r\n" + body,
+    "/short": length % len(body) + b"\r\n" + body[:100_000],
+    "/stalled": length % len(body) + b"\r\n" + body[:100_000],
+}
+calls = []
+stalled = threading.Event()
+
+def serve(connection):
+    with connection:
+        received = b""
+        while True:
+            while b"\r\n\r\n" not in received:
+                data = connection.recv(65536)
+                if not data:
+                    return
+                received += data
+            head, received = received.split(b"\r\n\r\n", 1)
+            path = head.split()[1].decode()
+            connection.sendall(b"HTTP/1.1 200 OK\r\n" + replies[path])
+            if path == "/stalled":
+                stalled.wait(10)
+            if path in ("/short", "/stalled", "/until-close"):
+                return
+
+def accept():
+    while True:
+        try:
+            connection, _ = server.accept()
+        except OSError:
+            return
+        threading.Thread(target=serve, args=(connection,), daemon=True).start()
+
+server = socket.create_server(("127.0.0.1", 0))
+threading.Thread(target=accept, daemon=True).start()
+base = "http://127.0.0.1:%d" % server.getsockname()[1]
+
+def prepare(response):
+    pass
+"""
+        + _WHOLE_BODIES[name]
+        + r"""
+def describe(session, path):
+    del calls[:]
+    response = session.get(base + path, stream=True, timeout=(5, 0.5))
+    prepare(response)
+    try:
+        content = response.content
+    except Exception as error:
+        chain = []
+        while isinstance(error, BaseException):
+            chain.append(type(error).__name__)
+            error = error.args[0] if error.args else None
+        return [path, chain, response._content, response._content_consumed]
+    # The native transport ends a replaced read loop with one more empty read.
+    seen = [call for call in calls if call[1]]
+    return [
+        path,
+        [type(content).__name__, len(content), hashlib.sha256(content).hexdigest()],
+        content is response.content,
+        response._content_consumed,
+        response.raw.read(4),
+        seen,
+    ]
+
+with requests.Session() as session:
+    session.trust_env = False
+    # urllib3 reads chunked bodies without raw.read, and not after a partial read.
+    result = [describe(session, path) for path in replies if path not in SKIPPED]
+stalled.set()
+server.close()
+side_effects = []
+"""
+    )
+
+    oracle = run_oracle_case({"source": source})
+    rewrite = run_rewrite_case({"source": source})
+
+    assert oracle.observations["exception"] is None, oracle.observations
+    assert rewrite.observations["exception"] is None, rewrite.observations
+    assert rewrite.observations["result"] == oracle.observations["result"]
+
+
+def test_only_joined_chunks_are_read_whole():
+    source = (
+        "WARM = False\n"
+        + _PRELUDE.replace('"2"', '"50000"').replace('b"ok"', 'b"k" * 50000')
+        + r"""
+joined = requests.models._JOINED_CONTENT_CHUNK_SIZE
+
+def sizes(chunk_size, replaced=None):
+    raw = session.get(base + "/", stream=True).raw
+    if replaced:
+        setattr(raw, replaced, getattr(raw, replaced))
+    return [len(chunk) for chunk in raw.stream(chunk_size, decode_content=True)]
+
+result = [
+    type(session.get(base + "/").raw).__name__,
+    sizes(joined),
+    sizes(int(joined)),
+    sizes(joined, "read"),
+    sizes(joined, "stream"),
+]
+side_effects = []
+server.shutdown()
+server.server_close()
+"""
+    )
+
+    rewrite = run_rewrite_case({"source": source})
+
+    assert rewrite.observations["exception"] is None, rewrite.observations
+    pieces = [10240] * 4 + [9040]
+    assert rewrite.observations["result"]["repr"] == repr(
+        ["NativeAdapterRaw", [50000], pieces, pieces, pieces]
+    )

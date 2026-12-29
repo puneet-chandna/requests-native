@@ -163,6 +163,25 @@ impl AdapterResponseBody {
         Ok((Self { inner, permit }, bytes))
     }
 
+    pub fn declared_remaining(&self) -> Option<u64> {
+        self.inner.declared_remaining()
+    }
+
+    pub async fn next_frame_async(
+        self,
+        maximum: usize,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Bytes)> {
+        let Self { inner, mut permit } = self;
+        let (inner, bytes) = inner
+            .next_frame_async(maximum, allow_encoded_completion)
+            .await?;
+        if inner.is_terminal() {
+            permit = None;
+        }
+        Ok((Self { inner, permit }, bytes))
+    }
+
     pub async fn read_frame_async(
         self,
         maximum: usize,

@@ -467,6 +467,30 @@ fn new_native_raw(py: Python<'_>, state: NativeAdapterRaw) -> PyResult<Bound<'_,
     raw
 }
 
+/// Whether the caller joins all chunks, so that nobody sees their sizes.
+///
+/// `Response.content` says so with a chunk size of its own type. A replaced
+/// method on the raw response has to see the usual reads.
+fn asks_for_whole_body(
+    amount: &Bound<'_, PyAny>,
+    raw: &Bound<'_, NativeAdapterRaw>,
+) -> PyResult<bool> {
+    let py = raw.py();
+    if amount.is_exact_instance_of::<PyInt>()
+        || amount
+            .get_type()
+            .getattr_opt(intern!(py, "_requests_joins_chunks"))?
+            .is_none()
+    {
+        return Ok(false);
+    }
+    let attributes = raw.getattr(intern!(py, "__dict__"))?;
+    Ok(
+        !attributes.contains(intern!(py, "read"))?
+            && !attributes.contains(intern!(py, "stream"))?,
+    )
+}
+
 #[pyclass(module = "requests._requests_rust")]
 struct NativeAdapterStream {
     // Decoder callbacks can access this stream while raw is already borrowed.
@@ -5322,13 +5346,7 @@ impl NativeAdapterRaw {
         allow_encoded_completion: bool,
         fill_requested: bool,
     ) -> PyResult<Vec<u8>> {
-        let Some(body) = self.body.take() else {
-            return Ok(Vec::new());
-        };
-        let body = body
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let exchange = async move {
+        self.read_body(py, suppress_incomplete, async move |body| {
             if fill_requested {
                 body.read_async(amount, allow_encoded_completion).await
             } else {
@@ -5338,8 +5356,27 @@ impl NativeAdapterRaw {
                 )
                 .await
             }
+        })
+    }
+
+    /// Run one read, and return nothing once the body has ended.
+    fn read_body<T, R>(
+        &mut self,
+        py: Python<'_>,
+        suppress_incomplete: bool,
+        read: impl FnOnce(AdapterResponseBody) -> R,
+    ) -> PyResult<T>
+    where
+        T: Default + Send + 'static,
+        R: Future<Output = std::io::Result<(AdapterResponseBody, T)>> + Send + 'static,
+    {
+        let Some(body) = self.body.take() else {
+            return Ok(T::default());
         };
-        let result = run_exchange(py, exchange, Start::MayBeReady);
+        let body = body
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let result = run_exchange(py, read(body), Start::MayBeReady);
         match result {
             Ok(Ok((body, bytes))) => {
                 self.body = Some(Mutex::new(body));
@@ -5349,13 +5386,58 @@ impl NativeAdapterRaw {
                 if suppress_incomplete && self.suppresses_urllib3_126_incomplete(py, &error) =>
             {
                 self.finish_body_failure();
-                Ok(Vec::new())
+                Ok(T::default())
             }
             Ok(Err(error)) => Err(self.map_io_failure(py, error)),
             Err(signal) => {
                 self.finish_body_failure();
                 Err(signal)
             }
+        }
+    }
+
+    /// Read the rest of a body straight into the object that will hold it.
+    ///
+    /// Returns `None`, without reading, unless the peer declared a length that
+    /// is worth it and safe to reserve, and the bytes need no decoding.
+    fn read_whole(&mut self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        const WORTHWHILE: usize = 10 * 1024 + 1;
+        const RESERVABLE: usize = 4 * 1024 * 1024;
+        self.ensure_origin_thread()?;
+        if self.closed || self.decode_started || self.content_encoding.is_some() {
+            return Ok(None);
+        }
+        let declared = self.body.as_mut().and_then(|body| {
+            body.get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .declared_remaining()
+        });
+        let Some(length) = declared
+            .and_then(|length| usize::try_from(length).ok())
+            .filter(|length| (WORTHWHILE..=RESERVABLE).contains(length))
+        else {
+            return Ok(None);
+        };
+        let mut received = 0;
+        let mut truncated = None;
+        let whole = PyBytes::new_with(py, length, |space| {
+            while received < length {
+                let wanted = length - received;
+                let frame = self.read_body(py, true, async move |body| {
+                    body.next_frame_async(wanted, true).await
+                })?;
+                if frame.is_empty() {
+                    truncated = Some(PyBytes::new(py, &space[..received]).unbind());
+                    return Err(PyRuntimeError::new_err("the body ended early"));
+                }
+                space[received..received + frame.len()].copy_from_slice(&frame);
+                received += frame.len();
+            }
+            Ok(())
+        });
+        match truncated {
+            Some(truncated) => Ok(Some(truncated.into_any())),
+            None => Ok(Some(whole?.into_any().unbind())),
         }
     }
 
@@ -5919,6 +6001,12 @@ impl NativeAdapterStream {
                 };
                 if raw.bind(py).try_borrow()?.closed {
                     return Ok(None);
+                }
+                if let Some(amount) = &amount
+                    && asks_for_whole_body(amount.bind(py), raw.bind(py))?
+                    && let Some(whole) = raw.bind(py).try_borrow_mut()?.read_whole(py)?
+                {
+                    return Ok(Some(whole));
                 }
                 let kwargs = PyDict::new(py);
                 kwargs.set_item("amt", amount)?;

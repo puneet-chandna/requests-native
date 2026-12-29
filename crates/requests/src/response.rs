@@ -298,6 +298,13 @@ impl ResponseBody {
         self.terminal
     }
 
+    /// How many bytes the peer declared but this body has not returned.
+    #[cfg(feature = "blocking")]
+    pub(crate) fn declared_remaining(&self) -> Option<u64> {
+        self.declared_completion_length?
+            .checked_sub(self.received_body_bytes)
+    }
+
     #[doc(hidden)]
     pub fn finish_declared_length(&mut self, allow_encoded_completion: bool) {
         if !self.terminal
