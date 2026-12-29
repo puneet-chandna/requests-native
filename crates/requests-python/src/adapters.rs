@@ -254,10 +254,10 @@ struct BehaviorProof {
 struct ManagerProof {
     manager: Py<PyAny>,
     manager_type: Py<PyAny>,
-    class_behavior: BehaviorProof,
+    class_behavior: Arc<BehaviorProof>,
     objects: DictProof,
     mappings: Vec<(String, MappingProof)>,
-    pools_behavior: BehaviorProof,
+    pools_behavior: Arc<BehaviorProof>,
 }
 
 struct ManagerPoolsProof {
@@ -1115,6 +1115,49 @@ fn behavior_proof_inner(
 
 fn behavior_proof(py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<BehaviorProof> {
     behavior_proof_inner(py, value, &mut HashSet::new())
+}
+
+/// Prove a manager's or container's class, reusing an earlier proof that still
+/// holds.
+///
+/// Every adapter brings a new manager of the same classes. Recording a class
+/// visits everything it can reach; checking the record costs a fraction of that
+/// and establishes the same facts.
+fn shared_class_behavior(
+    py: Python<'_>,
+    class: &Bound<'_, PyAny>,
+) -> PyResult<Arc<BehaviorProof>> {
+    static SHARED: Mutex<Vec<Arc<BehaviorProof>>> = Mutex::new(Vec::new());
+    const LIMIT: usize = 8;
+    let lock = || {
+        SHARED
+            .lock()
+            .map_err(|_| PyRuntimeError::new_err("class proof table lock poisoned"))
+    };
+    let recorded = lock()?
+        .iter()
+        .find(|proof| proof.object.bind(py).is(class))
+        .map(Arc::clone);
+    if let Some(recorded) = &recorded
+        && behavior_proof_is_pristine(py, class, recorded)?
+    {
+        return Ok(Arc::clone(recorded));
+    }
+    let proof = Arc::new(behavior_proof(py, class)?);
+    let retired = {
+        let mut shared = lock()?;
+        let mut retired = shared
+            .extract_if(.., |known| known.object.bind(py).is(class))
+            .collect::<Vec<_>>();
+        if shared.len() >= LIMIT {
+            retired.push(shared.remove(0));
+        }
+        shared.push(Arc::clone(&proof));
+        retired
+    };
+    // Dropping a proof can run Python finalizers, so it waits for the lock.
+    drop(retired);
+    Ok(proof)
 }
 
 fn sequence_contents_are_pristine(
@@ -2499,10 +2542,10 @@ fn manager_proof(
         let proof = Arc::new(ManagerProof {
             manager: manager.clone().unbind(),
             manager_type: manager.get_type().into_any().unbind(),
-            class_behavior: behavior_proof(py, manager.get_type().as_any())?,
+            class_behavior: shared_class_behavior(py, manager.get_type().as_any())?,
             objects: dict_proof(py, &manager.getattr("__dict__")?)?,
             mappings,
-            pools_behavior: behavior_proof(py, pools.get_type().as_any())?,
+            pools_behavior: shared_class_behavior(py, pools.get_type().as_any())?,
         });
         let Some(pools) = stable_manager_pools_proof(manager)? else {
             continue;
