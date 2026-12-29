@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "requests-native"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "async-compression",
  "base64",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "requests-native-python"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "bytes",
  "pyo3",

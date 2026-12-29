@@ -388,6 +388,8 @@ fn read_head(stream: &mut TcpStream) -> io::Result<String> {
 
 const EARLY_ANSWER: &[u8] = b"HTTP/1.1 413 Too Large\r\nContent-Length: 3\r\n\r\nbig";
 
+// Windows takes a whole upload at once, even while the peer reads nothing.
+#[cfg(unix)]
 #[test]
 fn an_early_answer_is_delivered_when_the_peer_stops_reading() {
     let server = serve(|_, stream| {
@@ -481,6 +483,8 @@ fn an_answered_upload_is_finished_before_the_next_request() {
     assert_eq!(server.connections(), 1);
 }
 
+// Windows takes a whole upload at once, even while the peer reads nothing.
+#[cfg(unix)]
 #[test]
 fn the_read_timeout_starts_when_the_peer_has_taken_the_request() {
     const SIZE: usize = 16 * 1024 * 1024;

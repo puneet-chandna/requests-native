@@ -1,12 +1,55 @@
 # Requests Native release status and readiness history
 
-## Unreleased Python and blocking performance
+## 1.1.1 Python and blocking performance
 
-Measured on one Linux laptop on 2026-12-29 with `requests` 2.34.2 as the
-original. Both Python clients stayed alive and took turns in bursts of 80
-requests against one Python loopback server, for 30 rounds per case. The value
-is the median of the original's time divided by this client's time, so 1.10
-means 10% faster. The order alternated between rounds.
+Version 1.1.1 changes the runtime, so it was measured again: five complete
+`full` pairs on one Linux laptop on 2026-12-29, baseline v1.1.0
+(`beddbbee42ec18c28011573c7db5a233efadbfcc`) against
+`4b9c2b6a4815b235a93e4238f5450de24bef8279`, with 500 requests per Python case,
+3,000 per Rust case and eight warm-ups per worker.
+
+The result is **inconclusive**: 227 metrics passed, 33 were inconclusive and
+none showed a confirmed regression. Samples and CPU/RSS evidence are
+sufficient; oracle controls are unstable. The accepted-warning policy applies,
+without a parity or superiority claim.
+
+Median cost against 1.1.0 across the 16 cases of each surface:
+
+| Surface | Time per request | Peak RSS | Allocated bytes |
+| --- | --- | --- | --- |
+| Python | 0.51 | 0.96 | not measured |
+| Rust blocking | 0.87 | 0.85 | 0.91 |
+| Rust async | 0.98 | 0.95 | 1.00 |
+
+Median throughput of each case relative to original Requests in the same report:
+
+| Surface | Median of 16 cases | Range | Reused connection | One-off |
+| --- | --- | --- | --- | --- |
+| Python | 1.20 | 0.95–1.64 | 1.26–1.64 | 0.95–1.15 |
+| Rust blocking | 3.50 | 2.40–8.69 | 3.48–8.69 | 2.40–3.53 |
+| Rust async | 3.25 | 2.32–9.04 | 2.84–9.04 | 2.32–3.81 |
+
+An earlier run of the same comparison was discarded because another process
+used the processor while 1.1.1 was being measured in its first two pairs. It
+also showed no confirmed regression.
+
+The [comparison](../../benchmarks/release-evidence/full-1.1.1-4b9c2b6-comparison.json)
+is committed. The ten raw reports belong in the GitHub release as
+`full-1.1.1-4b9c2b6.tar.gz`, SHA256
+`0bc5a0df1aab8a750a4e33621b6e571b99533c6441d7f1f664bc45cd6210ba93`.
+
+The Rust tests also ran on a Windows 11 machine with the
+`x86_64-pc-windows-gnu` toolchain; hosted checks run them only on Linux. Two
+tests that need the system to refuse part of a large upload are limited to Unix,
+because Windows accepts the whole upload at once.
+
+### Python clients taking turns
+
+A second measurement on the same laptop on 2026-12-29 kept both Python clients
+alive. They took turns in bursts of 80 requests against one Python loopback
+server, for 30 rounds per case, with `requests` 2.34.2 as the original. The
+value is the median of the original's time divided by this client's time, so
+1.10 means 10% faster. The order alternated between rounds.
 
 | Case | Small body (128 B) | Large body (256 KiB) |
 | --- | --- | --- |

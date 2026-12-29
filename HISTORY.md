@@ -1,9 +1,14 @@
 Release History
 ===============
 
-Unreleased
-----------
+Requests Native 1.1.1 (2026-12-29)
+----------------------------------
 
+- **Security:** a server that answered before it had read the whole upload could
+  receive the next request, with its headers, as part of the first one's body.
+  A connection with unsent bytes is now never given to another request. Python
+  requests in 1.1.0 and earlier are affected, and Rust requests that set
+  ``python_header_names``.
 - Python requests over reused connections are now faster than original Requests,
   and one-off requests take about the same time. See
   ``docs/dev/release-readiness.md`` for the measurement.
@@ -16,11 +21,6 @@ Unreleased
   bytes, and streamed chunks are copied once.
 - Reading a compressed raw response to its end with a decoder from urllib3 1.26
   no longer fails.
-- **Security:** a server that answered before it had read the whole upload could
-  receive the next request, with its headers, as part of the first one's body.
-  A connection with unsent bytes is now never given to another request. Python
-  requests in 1.1.0 and earlier are affected, and Rust requests that set
-  ``python_header_names``.
 - Blocking requests, and so Python requests, send the rest of an answered
   upload before returning the response, as Requests does. An early answer is
   also delivered when the server then hangs up.

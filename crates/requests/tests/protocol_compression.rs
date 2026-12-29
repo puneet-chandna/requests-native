@@ -1314,6 +1314,15 @@ fn observe_corrupt_connection(
         }
         match stream.read(&mut buffer) {
             Ok(0) => return Ok(true),
+            // Closing with part of the body unread resets the connection.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                return Ok(true);
+            }
             Ok(read) => {
                 request.extend_from_slice(&buffer[..read]);
                 if request.windows(4).any(|window| window == b"\r\n\r\n") {

@@ -16,21 +16,21 @@ Rust 开发者也可以直接使用同一核心提供的原生异步和阻塞客
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">1.1.0 版本</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 版本</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">安装</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">问题反馈</a>
 
 </p>
 
-## Rust：稳定版 1.1.0
+## Rust：稳定版 1.1.1
 
-本次发布降低了阻塞和 Python 路径上每个请求的开销，公共 API 保持不变。
+本次发布修复了服务器在上传完成前就响应时的安全漏洞，并加快了复用连接时的阻塞请求和 Python 请求，公共 API 保持不变。
 
 请使用 **Rust 1.98.1 或更高版本**，并添加：
 
 ```toml
 [dependencies]
-requests-native = "1.1.0"
+requests-native = "1.1.1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -66,10 +66,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 复用客户端即可复用其连接池。
 
-## Python：从源码安装改进后的 1.1.0
+## Python：从源码安装改进后的 1.1.1
 
 计划在未来几天内发布到 PyPI，目前正在完成发布配置。
-Python 发行包**尚未发布到 PyPI**；现在可以使用改进后的 `v1.1.0` 源码。
+Python 发行包**尚未发布到 PyPI**；现在可以使用改进后的 `v1.1.1` 源码。
 本次发布不包含稳定版 Python wheel。
 
 你需要 **CPython 3.10+**、Git、仓库固定的 **Rust 1.98.1** 工具链，
@@ -96,7 +96,7 @@ source .venv/bin/activate
 安装带版本标签的源码：
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
 ```
 
 使用熟悉的 API：
@@ -110,7 +110,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-发行包是 `requests-native` **1.1.0**；`import requests` 和
+发行包是 `requests-native` **1.1.1**；`import requests` 和
 `requests.__version__ == "2.34.2"` 保留了与 Requests 兼容的标识。
 
 **请与上游 `requests` 使用不同的环境。** 两个发行包占用相同的导入路径；
@@ -121,18 +121,18 @@ with requests.Session() as session:
 
 ## 性能
 
-对已发布的 1.0.0 Rust 核心进行了五组本地回环配对对比测量，每个原生客户端各有 16 项对应的工作负载。
-[1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) 更改了运行时实现；以下数据针对 1.0.0，并非新的测量结果。
+[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 与原版 Requests 2.34.2 及 1.1.0 版进行了五组本地回环配对对比测量，每个客户端各有 16 项对应的工作负载。
 
-| 原生客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 beta 版的吞吐量比值中位数 |
+| 客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 1.1.0 的吞吐量比值中位数 |
 | --- | --- | --- | --- | --- |
-| 异步 | 2.65x | 11.92x | 13,479 | 1.005x |
-| 阻塞 | 2.23x | 9.96x | 10,513 | 1.055x |
+| Rust 异步 | 3.25x | 11.35x | 20,216 | 1.02x |
+| Rust 阻塞 | 3.50x | 11.53x | 17,557 | 1.16x |
+| Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
 中位数比值先取每项工作负载在五组配对测量中的比值中位数，再取这 16 个中位数的中位数。
 峰值是报告中单次测量的最高观测值，不代表典型性能；最大比值和最高请求数/秒可能来自不同测量。
 提升幅度随工作负载而异；oracle 对照不稳定，仍存在统计不确定性。
-这些数据针对原生 Rust 客户端。从 Python 调用时，1.1.0 仍比原版 Requests 慢：在一次本地测试中，吞吐量约为其一半。`main` 上尚未发布的源码改变了这一点：在一次本地测试中，复用连接时吞吐量为原版 Requests 的 1.1 至 1.5 倍，单次请求时为 0.94 至 1.09 倍。
+从 Python 调用时，各工作负载的速度中位数在复用连接时为原版 Requests 的 1.26 至 1.64 倍，单次请求时为 0.95 至 1.15 倍。
 请参阅[测量方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)和[对应源码的证据](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)。
 
 ## 兼容性与开发
