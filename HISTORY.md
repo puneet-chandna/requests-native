@@ -1,6 +1,15 @@
 Release History
 ===============
 
+Requests Native 1.1.2 (2026-12-29)
+----------------------------------
+
+- First release on PyPI: ``python -m pip install requests-native``. Wheels cover
+  CPython 3.10 to 3.15 on Linux x86-64, Windows x86-64 and macOS on Apple
+  silicon, and PyPy 3.11 on Linux and macOS.
+- The runtime is the same as 1.1.1.
+
+
 Requests Native 1.1.1 (2026-12-29)
 ----------------------------------
 

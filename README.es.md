@@ -17,21 +17,21 @@ y cuerpos de solicitud y respuesta en streaming.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">Versión 1.1.1</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">Versión 1.1.2</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Instalación</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Incidencias</a>
 
 </p>
 
-## Rust: versión estable 1.1.1
+## Rust: versión estable 1.1.2
 
-Esta versión corrige un fallo de seguridad en las subidas que el servidor responde antes de tiempo y acelera las solicitudes bloqueantes y de Python con conexiones reutilizadas. La API pública no cambia.
+Esta es la primera versión en PyPI. Ejecuta el mismo código que 1.1.1, que corrigió un fallo de seguridad en las subidas que el servidor responde antes de tiempo y aceleró las solicitudes bloqueantes y de Python con conexiones reutilizadas.
 
 Usa **Rust 1.98.1 o posterior** y añade:
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,18 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Reutiliza un cliente para reutilizar su grupo de conexiones.
 
-## Python: instala el código fuente mejorado de 1.1.1
+## Python: instala 1.1.2 desde PyPI
 
-La publicación en PyPI está prevista para los próximos días; se está ultimando
-la configuración de publicación. La distribución de Python **todavía no está publicada en PyPI**;
-por ahora, usa el código fuente mejorado de `v1.1.1`. Esta versión no incluye wheels estables de Python.
-
-Necesitas **CPython 3.10+**, Git, la cadena de herramientas **Rust 1.98.1** fijada por el repositorio
-y un compilador nativo de C/C++ (MSVC Build Tools en Windows). Instala Rust mediante
-[rustup](https://rustup.rs/) y crea un entorno nuevo:
+Crea un entorno nuevo con **Python 3.10 o posterior**:
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -94,11 +87,14 @@ O en Windows PowerShell:
 .venv\Scripts\Activate.ps1
 ```
 
-Instala el código fuente de la etiqueta:
+Instala el paquete:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+Hay wheels listos para CPython 3.10 a 3.15 en Linux x86-64 (glibc 2.34 o posterior), Windows x86-64 y macOS con Apple silicon, y para PyPy 3.11 en Linux y macOS.
+En otros sistemas, pip compila el código fuente, para lo que se necesita [Rust 1.98.1](https://rustup.rs/) y un compilador de C/C++.
 
 Usa la API de siempre:
 
@@ -111,7 +107,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-La distribución es `requests-native` **1.1.1**; `import requests` y
+La distribución es `requests-native` **1.1.2**; `import requests` y
 `requests.__version__ == "2.34.2"` conservan la identidad de compatibilidad con Requests.
 
 **Usa un entorno separado del paquete `requests` original.** Ambas distribuciones
@@ -122,7 +118,7 @@ Las comprobaciones actuales de Windows pasaron sin aceptar fallos de TLS; la [in
 
 ## Rendimiento
 
-La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) se midió frente a Requests original 2.34.2 y a la versión 1.1.0 en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente.
+La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) se midió frente a Requests original 2.34.2 y a la versión 1.1.0 en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente. La versión 1.1.2 ejecuta el mismo código.
 
 | Cliente | Razón mediana de solicitudes por segundo frente a Requests original | Razón máxima observada frente a Requests original | Máximo observado de solicitudes por segundo | Razón mediana de solicitudes por segundo frente a 1.1.0 |
 | --- | --- | --- | --- | --- |

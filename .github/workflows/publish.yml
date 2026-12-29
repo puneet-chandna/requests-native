@@ -10,19 +10,11 @@ on:
         required: false
         default: ""
       publish_pypi:
-        description: "Publish the qualified stable release to PyPI after environment approval"
-        type: boolean
-        default: false
-      publish_crates:
-        description: "Publish the qualified stable core crate after environment approval"
+        description: "Publish the qualified release to PyPI after environment approval"
         type: boolean
         default: false
       source_run_id:
         description: "Successful exact-source Tests run; required for publication"
-        type: string
-        default: ""
-      performance_run_id:
-        description: "Successful exact-source full performance gate run; required for publication"
         type: string
         default: ""
 
@@ -176,7 +168,7 @@ jobs:
           retention-days: 30
 
   publication-gates:
-    if: ${{ inputs.publish_pypi || inputs.publish_crates }}
+    if: ${{ inputs.publish_pypi }}
     needs: manifest
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -189,34 +181,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.manifest.outputs.source_sha }}
           SOURCE_RUN: ${{ inputs.source_run_id }}
-          PERFORMANCE_RUN: ${{ inputs.performance_run_id }}
-          PUBLISH_PYPI: ${{ inputs.publish_pypi }}
-          PUBLISH_CRATES: ${{ inputs.publish_crates }}
         shell: bash
         run: |
           [[ "$GITHUB_REPOSITORY" == puneet-chandna/requests-native ]]
           [[ "$GITHUB_REF" == refs/heads/main && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
-          for qualification in "$SOURCE_RUN:.github/workflows/run-tests.yml" "$PERFORMANCE_RUN:.github/workflows/evaluate.yml"; do
-            run_id=${qualification%%:*}
-            workflow=${qualification#*:}
-            [[ "$run_id" =~ ^[0-9]+$ ]]
-            gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$run_id" | jq -e \
-              --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" --arg workflow "$workflow" '
-                .head_repository.full_name == $repo and .head_sha == $sha and
-                .head_branch == "main" and .path == $workflow and
-                (.event == "push" or .event == "workflow_dispatch") and
-                .status == "completed" and .conclusion == "success"'
-          done
-          for environment in pypi crates-io; do
-            if [[ "$environment" == pypi && "$PUBLISH_PYPI" != true ]] || \
-               [[ "$environment" == crates-io && "$PUBLISH_CRATES" != true ]]; then continue; fi
-            gh api "/repos/$GITHUB_REPOSITORY/environments/$environment" | jq -e '
-              any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0) and
-              .deployment_branch_policy.protected_branches == false and
-              .deployment_branch_policy.custom_branch_policies == true'
-            gh api "/repos/$GITHUB_REPOSITORY/environments/$environment/deployment-branch-policies" | jq -e '
-              .branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch"'
-          done
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" | jq -e \
+            --arg repo "$GITHUB_REPOSITORY" --arg sha "$SOURCE_SHA" '
+              .head_repository.full_name == $repo and .head_sha == $sha and
+              .head_branch == "main" and .path == ".github/workflows/run-tests.yml" and
+              (.event == "push" or .event == "workflow_dispatch") and
+              .status == "completed" and .conclusion == "success"'
+          gh api "/repos/$GITHUB_REPOSITORY/environments/pypi" | jq -e '
+            any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0) and
+            .deployment_branch_policy.protected_branches == false and
+            .deployment_branch_policy.custom_branch_policies == true'
+          gh api "/repos/$GITHUB_REPOSITORY/environments/pypi/deployment-branch-policies" | jq -e '
+            .branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch"'
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           ref: ${{ needs.manifest.outputs.source_sha }}
@@ -224,43 +205,23 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.14"
-      - name: Download qualified performance evidence
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
-        with:
-          name: performance-evidence
-          path: performance-evidence
-          github-token: ${{ github.token }}
-          run-id: ${{ inputs.performance_run_id }}
-      - name: Verify stable identity and recompute the full performance gate
+      - name: Recompute the performance decision for this runtime
         env:
+          GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.manifest.outputs.source_sha }}
+          # The release that holds the raw reports, and the commit they measure.
+          EVIDENCE_RELEASE: v1.1.1
+          EVIDENCE_ARCHIVE: full-1.1.1-4b9c2b6.tar.gz
+          EVIDENCE_SHA256: 0bc5a0df1aab8a750a4e33621b6e571b99533c6441d7f1f664bc45cd6210ba93
+          MEASURED_SHA: 4b9c2b6a4815b235a93e4238f5450de24bef8279
+        shell: bash
         run: |
-          python - <<'PY'
-          import json
-          import os
-          import tomllib
-          from pathlib import Path
-          from benchmarks.evaluate import compare_pairs, evaluator_digest
-
-          workspace = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]
-          assert workspace["version"] == "1.0.0", "Only the stable 1.0.0 candidate can publish"
-          assert tomllib.loads(Path("crates/requests/Cargo.toml").read_text())["package"]["publish"] is True
-          assert tomllib.loads(Path("crates/requests-python/Cargo.toml").read_text())["package"]["publish"] is False
-          evidence = Path("performance-evidence")
-          bases = sorted(evidence.glob("pair-*-base.json"))
-          candidates = sorted(evidence.glob("pair-*-candidate.json"))
-          assert candidates == [path.with_name(path.name.replace("-base.json", "-candidate.json")) for path in bases]
-          pairs = [(json.loads(base.read_text()), json.loads(candidate.read_text())) for base, candidate in zip(bases, candidates)]
-          assert all(report["evaluator_sha256"] == evaluator_digest() for pair in pairs for report in pair)
-          assert all(pair[0]["git"]["rewrite_commit"] == "2146b22ed25951a5483cbb13d69dc551f99ff352" for pair in pairs), "The first stable release must use the immutable beta baseline"
-          result = compare_pairs(pairs, budget=0.20, gate=True)
-          assert result["sources"][1] == os.environ["SOURCE_SHA"]
-          assert json.loads((evidence / "comparison.json").read_text()) == {**result, "smoke_only": False}
-          assert result["status"] in ("passed", "inconclusive") and not result["insufficient_release_evidence"]
-          assert all(metric["case"][0] == "python-oracle" or metric["status"] != "regression" for metric in result["metrics"]), "Confirmed native performance regressions block publication even when controls are unstable"
-          if result["status"] == "inconclusive":
-              print("::warning::Complete performance evidence is inconclusive; release policy permits publication without a performance parity or superiority claim. See comparison.json for unchanged ratios, confidence intervals and control uncertainty.")
-          PY
+          gh release download "$EVIDENCE_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern "$EVIDENCE_ARCHIVE" --dir "$RUNNER_TEMP"
+          printf '%s  %s\n' "$EVIDENCE_SHA256" "$RUNNER_TEMP/$EVIDENCE_ARCHIVE" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/evidence"
+          tar -xzf "$RUNNER_TEMP/$EVIDENCE_ARCHIVE" -C "$RUNNER_TEMP/evidence"
+          git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$MEASURED_SHA"
+          python scripts/check_release_evidence.py "$RUNNER_TEMP/evidence" --measured "$MEASURED_SHA" --source "$SOURCE_SHA"
 
   pypi:
     if: ${{ inputs.publish_pypi }}
@@ -297,32 +258,3 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: packages/
-
-  crates:
-    if: ${{ inputs.publish_crates }}
-    needs: [manifest, publication-gates]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    environment:
-      name: crates-io
-      url: https://crates.io/crates/requests-native
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ needs.manifest.outputs.source_sha }}
-          persist-credentials: false
-      - name: Verify publishable core archive
-        run: |
-          cargo publish -p requests-native --locked --dry-run
-          cargo test --manifest-path target/package/requests-native-1.0.0/Cargo.toml --lib --locked
-      - name: Publish the qualified core crate
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_API_TOKEN }}
-        # crates.io requires the first upload before trusted publishing can be configured:
-        # https://blog.rust-lang.org/2025/07/11/crates-io-development-update-2025-07/
-        # After bootstrap, replace this token with OIDC and remove the exception.
-        run: | # zizmor: ignore[use-trusted-publishing] First-upload bootstrap is gated by protected crates-io job approval.
-          test -n "$CARGO_REGISTRY_TOKEN"
-          cargo publish -p requests-native --locked --no-verify

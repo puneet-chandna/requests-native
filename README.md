@@ -17,21 +17,21 @@ and streaming request and response bodies.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 release</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 release</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Installation</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Issues</a>
 
 </p>
 
-## Rust: stable 1.1.1
+## Rust: stable 1.1.2
 
-This release fixes a security bug in uploads that a server answers early, and makes blocking and Python requests over reused connections faster. The public API is unchanged.
+This is the first release on PyPI. It runs the same code as 1.1.1, which fixed a security bug in uploads that a server answers early and made blocking and Python requests over reused connections faster.
 
 Use **Rust 1.98.1 or newer** and add:
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,18 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Reuse a client to reuse its connection pool.
 
-## Python: install the 1.1.1 source
+## Python: install 1.1.2 from PyPI
 
-PyPI publication is planned for the coming days; publishing setup is being
-finalized. The Python distribution is **not published to PyPI** yet; use the
-`v1.1.1` source now. This release does not include stable Python wheels.
-
-You need **CPython 3.10+**, Git, the repository-pinned **Rust 1.98.1** toolchain,
-and a native C/C++ compiler (MSVC Build Tools on Windows). Install Rust through
-[rustup](https://rustup.rs/), then create a fresh environment:
+Create a fresh environment with **Python 3.10 or newer**:
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -94,11 +87,14 @@ Or in Windows PowerShell:
 .venv\Scripts\Activate.ps1
 ```
 
-Install the tagged source:
+Install the package:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+Ready-made wheels cover CPython 3.10 to 3.15 on Linux x86-64 (glibc 2.34 or newer), Windows x86-64 and macOS on Apple silicon, and PyPy 3.11 on Linux and macOS.
+On other systems pip builds the source, which needs [Rust 1.98.1](https://rustup.rs/) and a C/C++ compiler.
 
 Use the familiar API:
 
@@ -111,7 +107,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-The distribution is `requests-native` **1.1.1**; `import requests` and
+The distribution is `requests-native` **1.1.2**; `import requests` and
 `requests.__version__ == "2.34.2"` retain the Requests compatibility identity.
 
 **Use a separate environment from upstream `requests`.** Both distributions
@@ -122,7 +118,7 @@ Current Windows checks passed without accepted TLS failures; the unreproduced hi
 
 ## Performance
 
-Version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) was measured against original Requests 2.34.2 and version 1.1.0 in a local loopback comparison in five pairs, with 16 matched workloads per client.
+Version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) was measured against original Requests 2.34.2 and version 1.1.0 in a local loopback comparison in five pairs, with 16 matched workloads per client. Version 1.1.2 runs the same code.
 
 | Client | Median throughput ratio vs original Requests | Max observed throughput ratio vs original Requests | Peak observed throughput (requests/s) | Median throughput ratio vs 1.1.0 |
 | --- | --- | --- | --- | --- |

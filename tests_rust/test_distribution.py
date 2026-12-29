@@ -45,7 +45,7 @@ PYTHONS = [
 SYSTEMS = ["ubuntu-22.04", "macos-latest", "windows-latest"]
 FROZEN_ORACLE_COMMIT = "69f84847045bef7a849cc994a26fe7ba8a169e95"
 PYTHON_DISTRIBUTION = "requests-native"
-PYTHON_DISTRIBUTION_VERSION = "1.1.1"
+PYTHON_DISTRIBUTION_VERSION = "1.1.2"
 ARTIFACT_STEM = f"requests_native-{PYTHON_DISTRIBUTION_VERSION}"
 COMPATIBILITY_VERSION = "2.34.2"
 BACKEND_NAME = "requests-native"
@@ -297,7 +297,7 @@ if os.environ["REQUESTS_EDITABLE"] == "1":
 else:
     assert not extension_source.is_relative_to(checkout), extension_source
 distribution = metadata.distribution("requests-native")
-assert distribution.version == "1.1.1"
+assert distribution.version == "1.1.2"
 assert distribution.version != requests.__version__
 assert requests.__all__ == (
     "ConnectionError", "ConnectTimeout", "HTTPError", "JSONDecodeError",
@@ -437,7 +437,7 @@ def test_project_metadata_declares_license_files_dependencies_and_extras() -> No
 
     workspace = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]
     assert workspace["authors"] == ["Puneet Chandna"]
-    assert workspace["version"] == "1.1.1"
+    assert workspace["version"] == "1.1.2"
     assert workspace["homepage"] == "https://github.com/puneet-chandna/requests-native"
     assert workspace["repository"] == workspace["homepage"]
     for crate, expected_name in (
@@ -1956,7 +1956,6 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
         "manifest",
         "publication-gates",
         "pypi",
-        "crates",
     }
     assert jobs["wheels"]["uses"] == "./.github/workflows/wheels.yml"
     sdist_steps = jobs["sdist"]["steps"]
@@ -2022,12 +2021,10 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
     assert set(inputs) == {
         "artifact_run_id",
         "publish_pypi",
-        "publish_crates",
         "source_run_id",
-        "performance_run_id",
     }
-    for flag in ("publish_pypi", "publish_crates"):
-        assert inputs[flag]["type"] == "boolean" and inputs[flag]["default"] is False
+    publish = inputs["publish_pypi"]
+    assert publish["type"] == "boolean" and publish["default"] is False
     assert workflow["concurrency"] == {
         "group": "release-artifact-validation-${{ github.ref }}",
         "cancel-in-progress": False,
@@ -2055,40 +2052,76 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
         "tags:",
     ):
         assert forbidden not in lowered
-    assert (
-        jobs["publication-gates"]["if"]
-        == "${{ inputs.publish_pypi || inputs.publish_crates }}"
-    )
+    assert jobs["publication-gates"]["if"] == "${{ inputs.publish_pypi }}"
     assert jobs["publication-gates"]["needs"] == "manifest"
-    for name, flag, environment in (
-        ("pypi", "publish_pypi", "pypi"),
-        ("crates", "publish_crates", "crates-io"),
-    ):
-        job = jobs[name]
-        assert job["if"] == "${{ inputs." + flag + " }}"
-        assert set(job["needs"]) == {"manifest", "publication-gates"}
-        assert job["environment"]["name"] == environment
+    pypi = jobs["pypi"]
+    assert pypi["if"] == "${{ inputs.publish_pypi }}"
+    assert set(pypi["needs"]) == {"manifest", "publication-gates"}
+    assert pypi["environment"]["name"] == "pypi"
+    for job in (jobs["publication-gates"], pypi):
         checkout = next(
             step for step in job["steps"] if "actions/checkout@" in step.get("uses", "")
         )
         assert checkout["with"]["ref"] == "${{ needs.manifest.outputs.source_sha }}"
         assert checkout["with"]["persist-credentials"] is False
+    evidence = jobs["publication-gates"]["steps"][-1]
+    assert "sha256sum --check --strict" in evidence["run"]
+    assert "scripts/check_release_evidence.py" in evidence["run"]
+    readiness = (ROOT / "docs/dev/release-readiness.md").read_text()
+    for name in ("EVIDENCE_ARCHIVE", "EVIDENCE_SHA256", "MEASURED_SHA"):
+        assert evidence["env"][name] in readiness
     assert jobs["pypi"]["permissions"] == {"contents": "read", "id-token": "write"}
-    assert jobs["crates"]["permissions"] == {"contents": "read"}
     assert (
         jobs["pypi"]["steps"][-1]["uses"]
         == "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
     )
     assert jobs["pypi"]["steps"][-1]["with"] == {"packages-dir": "packages/"}
     assert "--verify-release-set" in jobs["pypi"]["steps"][-2]["run"]
-    assert "--dry-run" in jobs["crates"]["steps"][-2]["run"]
-    assert jobs["crates"]["steps"][-1]["env"] == {
-        "CARGO_REGISTRY_TOKEN": "${{ secrets.CRATES_IO_API_TOKEN }}"
-    }
-    assert (
-        "cargo publish -p requests-native --locked"
-        in jobs["crates"]["steps"][-1]["run"]
+
+
+def test_measured_evidence_qualifies_only_an_unchanged_runtime(
+    tmp_path: Path,
+) -> None:
+    from scripts.check_release_evidence import runtime_changes
+
+    def commit(**files: str) -> str:
+        for name, text in files.items():
+            path = tmp_path / {"lock": "Cargo.lock", "manifest": "Cargo.toml"}.get(
+                name, f"{name.replace('__', '/')}"
+            )
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        for command in (
+            ["add", "--all"],
+            ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            + ["commit", "--quiet", "--message", "change"],
+        ):
+            subprocess.run(["git", "-C", tmp_path, *command], check=True)
+        return subprocess.check_output(
+            ["git", "-C", tmp_path, "rev-parse", "HEAD"], text=True
+        ).strip()
+
+    def manifest(version: str) -> str:
+        return f'[workspace.package]\nversion = "{version}"\nedition = "2024"\n'
+
+    def lock(version: str, dependency: str) -> str:
+        return (
+            f'[[package]]\nname = "bytes"\nversion = "{dependency}"\n\n'
+            f'[[package]]\nname = "requests-native"\nversion = "{version}"\n'
+        )
+
+    subprocess.run(["git", "init", "--quiet", tmp_path], check=True)
+    measured = commit(
+        lock=lock("1.1.1", "1.0.0"), manifest=manifest("1.1.1"), src__api="one"
     )
+    released = commit(
+        lock=lock("1.1.2", "1.0.0"), manifest=manifest("1.1.2"), README="new"
+    )
+    assert runtime_changes(tmp_path, measured, released) == []
+    upgraded = commit(lock=lock("1.1.2", "1.0.1"))
+    assert runtime_changes(tmp_path, measured, upgraded) == ["Cargo.lock"]
+    changed = commit(lock=lock("1.1.2", "1.0.0"), src__api="two")
+    assert runtime_changes(tmp_path, measured, changed) == ["src/api"]
 
 
 def test_publication_preflight_rejects_unqualified_sources_and_unprotected_environments(
@@ -2141,15 +2174,7 @@ def _check_publication_preflight(tmp_path: Path, workflow: str) -> None:
             "custom_branch_policies": True,
         },
     }
-    original = {
-        repo + "/actions/runs/101": source,
-        repo + "/actions/runs/102": {
-            **source,
-            "head_sha": driver,
-            "path": ".github/workflows/evaluate.yml",
-            "event": "workflow_dispatch",
-        },
-    }
+    original = {repo + "/actions/runs/101": source}
     for name in ("pypi", "crates-io"):
         original[repo + "/environments/" + name] = environment
         original[repo + "/environments/" + name + "/deployment-branch-policies"] = {
@@ -2164,34 +2189,26 @@ def _check_publication_preflight(tmp_path: Path, workflow: str) -> None:
         "DRIVER_SHA": driver,
         "SOURCE_SHA": sha,
         "SOURCE_RUN": "101",
-        "PERFORMANCE_RUN": "102",
-        "PUBLISH_PYPI": "true",
-        "PUBLISH_CRATES": "true",
     }
     for change in (
         "valid",
         "source-sha",
-        "performance-failure",
+        "tests-failure",
         "unreviewed",
         "wildcard-branch",
         "missing-environment",
         "beta-tag",
-        "different-driver",
         "wrong-workflow",
         "fork-source",
         "pull-request-event",
         "input-injection",
     ):
-        if core and change == "different-driver":
-            continue
         records = copy.deepcopy(original)
         trial = dict(env)
         if change == "source-sha":
             records[repo + "/actions/runs/101"]["head_sha"] = "b" * 40
-        elif change == "performance-failure":
-            records[repo + "/actions/runs/101" if core else repo + "/actions/runs/102"][
-                "conclusion"
-            ] = "failure"
+        elif change == "tests-failure":
+            records[repo + "/actions/runs/101"]["conclusion"] = "failure"
         elif change == "unreviewed":
             records[repo + "/environments/" + protected_environment][
                 "protection_rules"
@@ -2207,8 +2224,6 @@ def _check_publication_preflight(tmp_path: Path, workflow: str) -> None:
             del records[repo + "/environments/" + protected_environment]
         elif change == "beta-tag":
             trial["GITHUB_REF"] = "refs/tags/v1.0.0-beta"
-        elif change == "different-driver":
-            records[repo + "/actions/runs/102"]["head_sha"] = "e" * 40
         elif change == "wrong-workflow":
             records[repo + "/actions/runs/101"]["path"] = ".github/workflows/lint.yml"
         elif change == "fork-source":
@@ -2216,9 +2231,7 @@ def _check_publication_preflight(tmp_path: Path, workflow: str) -> None:
                 "other/fork"
             )
         elif change == "pull-request-event":
-            records[repo + "/actions/runs/101" if core else repo + "/actions/runs/102"][
-                "event"
-            ] = "pull_request"
+            records[repo + "/actions/runs/101"]["event"] = "pull_request"
         elif change == "input-injection":
             trial["SOURCE_RUN"] = "101; true"
         trial["FAKE_GITHUB"] = json.dumps(records)
@@ -2572,48 +2585,8 @@ def test_core_publication_separates_source_driver_and_protected_token() -> None:
     assert "--no-verify" in secrets[0]["run"] and "cargo test" not in secrets[0]["run"]
 
 
-def test_publication_performance_gate_rejects_a_different_baseline(
-    tmp_path: Path,
-) -> None:
-    from benchmarks.evaluate import evaluator_digest
-
-    step = load_workflow("publish.yml")["jobs"]["publication-gates"]["steps"][-1]
-    script = step["run"].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-    for name in (
-        "Cargo.toml",
-        "crates/requests/Cargo.toml",
-        "crates/requests-python/Cargo.toml",
-    ):
-        destination = tmp_path / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / name, destination)
-    pin_first_stable_version(tmp_path / "Cargo.toml")
-    evidence = tmp_path / "performance-evidence"
-    evidence.mkdir()
-    for side in ("base", "candidate"):
-        (evidence / f"pair-01-{side}.json").write_text(
-            json.dumps(
-                {
-                    "evaluator_sha256": evaluator_digest(),
-                    "git": {"rewrite_commit": "b" * 40},
-                }
-            )
-        )
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=tmp_path,
-        env={**os.environ, "PYTHONPATH": os.fspath(ROOT)},
-        text=True,
-        capture_output=True,
-    )
-    assert result.returncode != 0
-    assert (
-        "The first stable release must use the immutable beta baseline" in result.stderr
-    )
-
-
 def pin_first_stable_version(manifest: Path) -> None:
-    """Give a trial checkout the version ``publish.yml`` is pinned to."""
+    """Give a trial checkout the version ``publish-crate.yml`` is pinned to."""
     current = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]["version"]
     text = manifest.read_text()
     assert text.count(f'version = "{current}"') == 1
@@ -2678,7 +2651,6 @@ def _check_release_performance_acceptance(
         )
         evidence = tmp_path / "performance-evidence"
     elif workflow == "publish.yml":
-        step = jobs["publication-gates"]["steps"][-1]
         evidence = tmp_path / "performance-evidence"
     else:
         step = next(
@@ -2687,7 +2659,14 @@ def _check_release_performance_acceptance(
             if step.get("name") == "Evaluate paired revisions"
         )
         evidence = tmp_path / "target/performance-evidence"
-    script = step["run"].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    if workflow == "publish.yml":
+        script = (
+            "import os, pathlib\n"
+            "from scripts.check_release_evidence import check_reports\n"
+            "check_reports(pathlib.Path('performance-evidence'), os.environ['SOURCE_SHA'])"
+        )
+    else:
+        script = step["run"].split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
     for name in (
         "Cargo.toml",
         "crates/requests/Cargo.toml",
@@ -2898,7 +2877,8 @@ def test_public_project_identity_is_derivative_and_registry_safe() -> None:
     assert "Requests Rust" not in combined
     assert "https://github.com/puneet-chandna/requests-native" in combined
     assert "unofficial" in combined.lower()
-    assert "not published to PyPI" in combined
+    assert "python -m pip install requests-native" in combined
+    assert "not published to PyPI" not in combined
     assert "github.com/psf/requests/security/advisories/new" not in combined
     assert "python.org/psf/sponsorship" not in combined
     assert not (ROOT / ".github/FUNDING.yml").exists()

@@ -17,21 +17,21 @@ et la transmission en flux des corps de requêtes et de réponses.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">Version 1.1.1</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">Version 1.1.2</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Installation</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Signalement de problèmes</a>
 
 </p>
 
-## Rust : version stable 1.1.1
+## Rust : version stable 1.1.2
 
-Cette version corrige une faille de sécurité dans les envois auxquels le serveur répond avant la fin, et accélère les requêtes bloquantes et Python sur les connexions réutilisées. L'API publique ne change pas.
+C'est la première version publiée sur PyPI. Elle exécute le même code que la 1.1.1, qui corrigeait une faille de sécurité dans les envois auxquels le serveur répond avant la fin et accélérait les requêtes bloquantes et Python sur les connexions réutilisées.
 
 Utilisez **Rust 1.98.1 ou une version plus récente** et ajoutez :
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,18 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Réutilisez un client pour réutiliser son pool de connexions.
 
-## Python : installer la version améliorée 1.1.1 depuis les sources
+## Python : installer la version 1.1.2 depuis PyPI
 
-La publication sur PyPI est prévue dans les prochains jours ; sa configuration est en cours de finalisation.
-La distribution Python **n'est pas encore publiée sur PyPI** ; vous pouvez dès maintenant utiliser
-les sources améliorées de `v1.1.1`. Cette version ne contient pas de wheels Python stables.
-
-Il vous faut **CPython 3.10+**, Git, la chaîne d'outils **Rust 1.98.1** fixée par le dépôt,
-ainsi qu'un compilateur C/C++ natif (MSVC Build Tools sous Windows). Installez Rust avec
-[rustup](https://rustup.rs/), puis créez un nouvel environnement :
+Créez un nouvel environnement avec **Python 3.10 ou plus récent** :
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -94,11 +87,14 @@ Ou dans Windows PowerShell :
 .venv\Scripts\Activate.ps1
 ```
 
-Installez les sources du tag :
+Installez le paquet :
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+Des wheels prêts à l'emploi couvrent CPython 3.10 à 3.15 sous Linux x86-64 (glibc 2.34 ou plus récente), Windows x86-64 et macOS sur Apple silicon, ainsi que PyPy 3.11 sous Linux et macOS.
+Sur les autres systèmes, pip compile les sources, ce qui demande [Rust 1.98.1](https://rustup.rs/) et un compilateur C/C++.
 
 Utilisez l'API habituelle :
 
@@ -111,7 +107,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-La distribution est `requests-native` **1.1.1** ; `import requests` et
+La distribution est `requests-native` **1.1.2** ; `import requests` et
 `requests.__version__ == "2.34.2"` conservent l'identité de compatibilité avec Requests.
 
 **Utilisez un environnement distinct de celui de `requests` amont.** Les deux distributions
@@ -122,7 +118,7 @@ Les vérifications Windows actuelles ont réussi sans accepter d'échecs TLS ; l
 
 ## Performances
 
-La version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) a été mesurée face à Requests d'origine 2.34.2 et à la version 1.1.0 sur cinq paires dans une comparaison en boucle locale, avec 16 charges de travail correspondantes pour chaque client.
+La version [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) a été mesurée face à Requests d'origine 2.34.2 et à la version 1.1.0 sur cinq paires dans une comparaison en boucle locale, avec 16 charges de travail correspondantes pour chaque client. La version 1.1.2 exécute le même code.
 
 | Client | Rapport médian de débit par rapport à Requests d'origine | Rapport maximal observé par rapport à Requests d'origine | Débit maximal observé (requêtes/s) | Rapport médian de débit par rapport à 1.1.0 |
 | --- | --- | --- | --- | --- |

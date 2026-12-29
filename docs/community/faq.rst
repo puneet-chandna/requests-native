@@ -15,20 +15,18 @@ at `github.com/psf/requests <https://github.com/psf/requests>`_.
 Can I install it from PyPI?
 ---------------------------
 
-Not yet. PyPI publication is planned for the coming days; publishing setup is
-being finalized. The Python distribution is not published to PyPI yet. The
-Rust core ``requests-native`` version ``1.1.1`` fixes a security bug in
-uploads that a server answers early, makes blocking requests cheaper and keeps
-the public API of 1.0.0. See
-`crates.io <https://crates.io/crates/requests-native>`_ and
-:ref:`install` for the Rust dependency and ``v1.1.1`` Python source.
+Yes, with ``python -m pip install requests-native``. Version ``1.1.2`` is the
+first release on `PyPI <https://pypi.org/project/requests-native/>`_. Use a fresh
+environment without upstream ``requests``, because both own the same import
+paths. The Rust crate of the same name is on
+`crates.io <https://crates.io/crates/requests-native>`_. See :ref:`install`.
 
 Why does it report version 2.34.2?
 ----------------------------------
 
 The import surface reports ``requests.__version__ == "2.34.2"`` for strict
 compatibility. The distinct ``requests-native`` distribution uses version
-``1.1.1`` metadata; the Cargo package also uses ``1.1.1``.
+``1.1.2`` metadata; the Cargo package also uses ``1.1.2``.
 The existing ``v1.0.0-beta`` release retains its original ``1.0.0b1`` /
 ``1.0.0-beta.1`` archives and manifest.
 

@@ -1,5 +1,12 @@
 # Requests Native release status and readiness history
 
+## 1.1.2 on PyPI
+
+Version 1.1.2 is the first Python release on PyPI. Its runtime is the same as
+1.1.1, so no new measurement is claimed: the publication workflow checks that
+nothing but the project version changed in the packaged runtime since the
+measured commit, and recomputes the 1.1.1 decision below from its raw reports.
+
 ## 1.1.1 Python and blocking performance
 
 Version 1.1.1 changes the runtime, so it was measured again: five complete

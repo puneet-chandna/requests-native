@@ -17,21 +17,21 @@ Requests Native は、使い慣れた Python の <code>requests</code> API を�
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 リリース</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 リリース</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">インストール</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Issue</a>
 
 </p>
 
-## Rust：安定版 1.1.1
+## Rust：安定版 1.1.2
 
-このリリースは、アップロードの途中でサーバーが応答した場合のセキュリティ上の不具合を修正し、接続を再利用するブロッキングと Python のリクエストを高速化します。公開 API に変更はありません。
+PyPI で公開する最初のリリースです。コードは 1.1.1 と同じです。1.1.1 では、アップロードの途中でサーバーが応答した場合のセキュリティ上の不具合を修正し、接続を再利用するブロッキングと Python のリクエストを高速化しました。
 
 **Rust 1.98.1 以降**を使い、次の依存関係を追加してください。
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,18 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 接続プールを再利用するには、同じクライアントを使い続けてください。
 
-## Python：改良された 1.1.1 のソースをインストール
+## Python：PyPI から 1.1.2 をインストール
 
-PyPI への公開は近日中を予定しており、公開設定を仕上げています。
-Python の配布パッケージは**まだ PyPI に公開されていません**。
-今は改良された `v1.1.1` のソースを利用してください。このリリースには Python の安定版 wheel は含まれていません。
-
-**CPython 3.10+**、Git、リポジトリで固定された **Rust 1.98.1** ツールチェーン、
-ネイティブ C/C++ コンパイラ（Windows では MSVC Build Tools）が必要です。
-[rustup](https://rustup.rs/) で Rust をインストールし、新しい環境を作成してください。
+**Python 3.10 以降**で新しい環境を作成します。
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -94,11 +87,14 @@ Windows PowerShell では、次のコマンドを使います。
 .venv\Scripts\Activate.ps1
 ```
 
-タグ付きのソースをインストールします。
+パッケージをインストールします。
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+ビルド済みの wheel は、Linux x86-64（glibc 2.34 以降）、Windows x86-64、Apple シリコンの macOS 向けの CPython 3.10～3.15 と、Linux および macOS 向けの PyPy 3.11 に対応しています。
+それ以外の環境では pip がソースからビルドするため、[Rust 1.98.1](https://rustup.rs/) と C/C++ コンパイラが必要です。
 
 使い慣れた API を利用できます。
 
@@ -111,7 +107,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-配布パッケージは `requests-native` **1.1.1** です。`import requests` と
+配布パッケージは `requests-native` **1.1.2** です。`import requests` と
 `requests.__version__ == "2.34.2"` は、Requests との互換性のために元の識別情報を維持しています。
 
 **元の `requests` とは別の環境を使ってください。** 両方の配布パッケージは
@@ -122,7 +118,7 @@ with requests.Session() as session:
 
 ## 性能
 
-[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) を、元の Requests 2.34.2 およびバージョン 1.1.0 と比較しました。各クライアントで対応する 16 種類のワークロードを使い、ローカルのループバック環境で五組の測定を行いました。
+[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) を、元の Requests 2.34.2 およびバージョン 1.1.0 と比較しました。各クライアントで対応する 16 種類のワークロードを使い、ローカルのループバック環境で五組の測定を行いました。1.1.2 のコードは同じです。
 
 | クライアント | 元の Requests に対するスループット比の中央値 | 元の Requests に対する最大観測スループット比 | 最大観測スループット（リクエスト/秒） | 1.1.0 に対するスループット比の中央値 |
 | --- | --- | --- | --- | --- |

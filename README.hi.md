@@ -17,21 +17,21 @@ Requests Native, Python की परिचित <code>requests</code> API क�
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 रिलीज़</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 रिलीज़</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">इंस्टॉलेशन</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">समस्याएँ</a>
 
 </p>
 
-## Rust: स्थिर संस्करण 1.1.1
+## Rust: स्थिर संस्करण 1.1.2
 
-यह रिलीज़ उन अपलोड की सुरक्षा खामी ठीक करती है जिनका सर्वर समय से पहले जवाब दे देता है, और दोबारा इस्तेमाल किए गए कनेक्शन पर blocking और Python अनुरोध तेज़ करती है। सार्वजनिक API नहीं बदला है।
+यह PyPI पर पहली रिलीज़ है। इसका कोड 1.1.1 जैसा ही है, जिसमें उन अपलोड की सुरक्षा खामी ठीक की गई थी जिनका सर्वर समय से पहले जवाब दे देता है, और दोबारा इस्तेमाल किए गए कनेक्शन पर blocking और Python अनुरोध तेज़ किए गए थे।
 
 **Rust 1.98.1 या उससे नया संस्करण** इस्तेमाल करें और यह जोड़ें:
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,18 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 कनेक्शन पूल का दोबारा इस्तेमाल करने के लिए उसी क्लाइंट का दोबारा इस्तेमाल करें।
 
-## Python: 1.1.1 का बेहतर सोर्स कोड इंस्टॉल करें
+## Python: PyPI से 1.1.2 इंस्टॉल करें
 
-अगले कुछ दिनों में PyPI पर प्रकाशन की योजना है; प्रकाशन की तैयारी
-पूरी की जा रही है। Python वितरण **अभी PyPI पर प्रकाशित नहीं हुआ है**;
-फ़िलहाल `v1.1.1` का बेहतर सोर्स कोड इस्तेमाल करें। इस रिलीज़ में Python के स्थिर wheels शामिल नहीं हैं।
-
-आपको **CPython 3.10+**, Git, रिपॉज़िटरी में तय किया गया **Rust 1.98.1** टूलचेन
-और एक नेटिव C/C++ कंपाइलर (Windows पर MSVC Build Tools) चाहिए।
-[rustup](https://rustup.rs/) से Rust इंस्टॉल करें, फिर एक नया एनवायरनमेंट बनाएँ:
+**Python 3.10 या उससे नए संस्करण** के साथ एक नया एनवायरनमेंट बनाएँ:
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -94,11 +87,14 @@ source .venv/bin/activate
 .venv\Scripts\Activate.ps1
 ```
 
-टैग वाला सोर्स कोड इंस्टॉल करें:
+पैकेज इंस्टॉल करें:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+तैयार wheels इनके लिए उपलब्ध हैं: Linux x86-64 (glibc 2.34 या नया), Windows x86-64 और Apple silicon वाले macOS पर CPython 3.10 से 3.15, और Linux व macOS पर PyPy 3.11।
+बाकी सिस्टम पर pip सोर्स कोड से बिल्ड करता है, जिसके लिए [Rust 1.98.1](https://rustup.rs/) और एक C/C++ कंपाइलर चाहिए।
 
 परिचित API इस्तेमाल करें:
 
@@ -111,7 +107,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-वितरण `requests-native` **1.1.1** है; `import requests` और
+वितरण `requests-native` **1.1.2** है; `import requests` और
 `requests.__version__ == "2.34.2"`, Requests के साथ संगतता की पहचान बनाए रखते हैं।
 
 **मूल `requests` पैकेज से अलग एनवायरनमेंट इस्तेमाल करें।** दोनों वितरण
@@ -122,7 +118,7 @@ Windows की मौजूदा जाँचें बिना किसी T
 
 ## प्रदर्शन
 
-संस्करण [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) को मूल Requests 2.34.2 और संस्करण 1.1.0 के मुकाबले स्थानीय लूपबैक तुलना में पाँच जोड़ी मापों से जाँचा गया, जिसमें हर क्लाइंट के लिए 16 समान कार्यभार थे।
+संस्करण [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) को मूल Requests 2.34.2 और संस्करण 1.1.0 के मुकाबले स्थानीय लूपबैक तुलना में पाँच जोड़ी मापों से जाँचा गया, जिसमें हर क्लाइंट के लिए 16 समान कार्यभार थे। संस्करण 1.1.2 का कोड वही है।
 
 | क्लाइंट | मूल Requests के मुकाबले थ्रूपुट का माध्यिका अनुपात | मूल Requests के मुकाबले थ्रूपुट का अधिकतम मापा गया अनुपात | अधिकतम मापा गया थ्रूपुट (अनुरोध/सेकंड) | 1.1.0 के मुकाबले थ्रूपुट का माध्यिका अनुपात |
 | --- | --- | --- | --- | --- |

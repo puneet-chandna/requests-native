@@ -16,21 +16,21 @@ Rust 开发者也可以直接使用同一核心提供的原生异步和阻塞客
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 版本</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 版本</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">安装</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">问题反馈</a>
 
 </p>
 
-## Rust：稳定版 1.1.1
+## Rust：稳定版 1.1.2
 
-本次发布修复了服务器在上传完成前就响应时的安全漏洞，并加快了复用连接时的阻塞请求和 Python 请求，公共 API 保持不变。
+这是首个发布到 PyPI 的版本，代码与 1.1.1 相同。1.1.1 修复了服务器在上传完成前就响应时的安全漏洞，并加快了复用连接时的阻塞请求和 Python 请求。
 
 请使用 **Rust 1.98.1 或更高版本**，并添加：
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
+requests-native = "1.1.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -66,18 +66,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 复用客户端即可复用其连接池。
 
-## Python：从源码安装改进后的 1.1.1
+## Python：从 PyPI 安装 1.1.2
 
-计划在未来几天内发布到 PyPI，目前正在完成发布配置。
-Python 发行包**尚未发布到 PyPI**；现在可以使用改进后的 `v1.1.1` 源码。
-本次发布不包含稳定版 Python wheel。
-
-你需要 **CPython 3.10+**、Git、仓库固定的 **Rust 1.98.1** 工具链，
-以及本机 C/C++ 编译器（Windows 上使用 MSVC Build Tools）。通过
-[rustup](https://rustup.rs/) 安装 Rust，然后创建一个新环境：
+使用 **Python 3.10 或更高版本**创建一个新环境：
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
 ```
 
@@ -93,11 +86,14 @@ source .venv/bin/activate
 .venv\Scripts\Activate.ps1
 ```
 
-安装带版本标签的源码：
+安装软件包：
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+python -m pip install requests-native
 ```
+
+预编译 wheel 支持 Linux x86-64（glibc 2.34 或更高版本）、Windows x86-64 和搭载 Apple 芯片的 macOS 上的 CPython 3.10 至 3.15，以及 Linux 和 macOS 上的 PyPy 3.11。
+在其他系统上，pip 会从源码构建，需要 [Rust 1.98.1](https://rustup.rs/) 和 C/C++ 编译器。
 
 使用熟悉的 API：
 
@@ -110,7 +106,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-发行包是 `requests-native` **1.1.1**；`import requests` 和
+发行包是 `requests-native` **1.1.2**；`import requests` 和
 `requests.__version__ == "2.34.2"` 保留了与 Requests 兼容的标识。
 
 **请与上游 `requests` 使用不同的环境。** 两个发行包占用相同的导入路径；
@@ -121,7 +117,7 @@ with requests.Session() as session:
 
 ## 性能
 
-[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 与原版 Requests 2.34.2 及 1.1.0 版进行了五组本地回环配对对比测量，每个客户端各有 16 项对应的工作负载。
+[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 与原版 Requests 2.34.2 及 1.1.0 版进行了五组本地回环配对对比测量，每个客户端各有 16 项对应的工作负载。1.1.2 的代码与其相同。
 
 | 客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 1.1.0 的吞吐量比值中位数 |
 | --- | --- | --- | --- | --- |
