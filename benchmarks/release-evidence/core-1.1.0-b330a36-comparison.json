@@ -1,0 +1,4502 @@
+{
+  "budget_percent": 20.0,
+  "evaluator_commit": "b330a36d52a2531e8e7a8b3adeefefa2937e4656",
+  "insufficient_release_evidence": false,
+  "metrics": [
+    {
+      "bootstrap_95_interval": [
+        0.9599118235949574,
+        1.0506980875128056
+      ],
+      "case": [
+        "python-oracle",
+        "all",
+        "all",
+        "all",
+        0
+      ],
+      "median_cost_ratio": 0.9890394557410607,
+      "metric": "cpu_seconds_total",
+      "paired_cost_ratios": [
+        0.989395330807337,
+        0.9652532746982659,
+        0.9599118235949574,
+        1.0506980875128056,
+        0.9890394557410607
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.677391502514837,
+        1.0543509612284938
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9807365424010371,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9807365424010371,
+        0.677391502514837,
+        0.7954474523409684,
+        1.0543509612284938,
+        1.0434134550825835
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9999399392184891,
+        1.000276370889734
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0000900890079398,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.000276370889734,
+        0.9999399392184891,
+        1.0000900890079398,
+        0.9999939947514127,
+        1.0001381273534198
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9939591998415528,
+        1.0047861202512713
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9998013705432516,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9939591998415528,
+        1.0044847518437312,
+        1.0047861202512713,
+        0.9998013705432516,
+        0.9993043132578017
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9355851678737394,
+        1.015606475970488
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9991108534326414,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9991108534326414,
+        0.9355851678737394,
+        0.9556632451676929,
+        1.015606475970488,
+        1.0028165750036695
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8139459326195222,
+        1.140753119953688
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9960700727635087,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.1038560665490726,
+        1.140753119953688,
+        0.8139459326195222,
+        0.9960700727635087,
+        0.9627781126890886
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9993754803996926,
+        1.000006006078151
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9999699735767476,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.000006006078151,
+        0.9999339382983706,
+        0.9993754803996926,
+        0.9999759723682234,
+        0.9999699735767476
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9982149567831642,
+        1.00198544010589
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9995288796758692,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9995288796758692,
+        1.00198544010589,
+        0.9982149567831642,
+        1.001509433962264,
+        0.9988688849090395
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9810601763483088,
+        1.0783093849687886
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9883129400522139,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0783093849687886,
+        1.012948999429415,
+        0.9813183474476342,
+        0.9883129400522139,
+        0.9810601763483088
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9562308605624434,
+        1.085224975900992
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0021763959896375,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0021763959896375,
+        1.0312073916705842,
+        0.9906373712674248,
+        0.9562308605624434,
+        1.085224975900992
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9968928535631953,
+        1.0001003310926055
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9979941831310801,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.998998096383128,
+        1.0001003310926055,
+        0.9979941831310801,
+        0.9968928535631953,
+        0.9974934830559454
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.979996813288341,
+        1.0172202630105385
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0004731171044368,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0097755850976236,
+        1.0004731171044368,
+        0.9978500749693227,
+        0.979996813288341,
+        1.0172202630105385
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8699544556976927,
+        1.1683332967369304
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9656209132348795,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.946226172412055,
+        0.8699544556976927,
+        1.0934005250873333,
+        1.1683332967369304,
+        0.9656209132348795
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0002942330325617,
+        1.0032359286134536
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0009800078400628,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0032359286134536,
+        1.0002942330325617,
+        1.001176124669215,
+        1.0009800078400628,
+        1.000978186442336
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9554521650797015,
+        1.0431099795199255
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.991061379632348,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9554521650797015,
+        0.9601711811103808,
+        1.023346120264029,
+        1.0431099795199255,
+        0.991061379632348
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8270434834220992,
+        1.437859561850962
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0282274351258982,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9964696869113433,
+        1.437859561850962,
+        0.8270434834220992,
+        1.0282274351258982,
+        1.079903273837714
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9998583145731333,
+        1.000125958465196
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.000125958465196,
+        0.9999842571747926,
+        1.0,
+        1.0,
+        0.9998583145731333
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9978805006055712,
+        1.003336029114436
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9983830217281455,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9981808994441638,
+        0.9978805006055712,
+        1.0012132241431604,
+        0.9983830217281455,
+        1.003336029114436
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8941018622436028,
+        1.1036999701532564
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9789518747745487,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9789518747745487,
+        1.1036999701532564,
+        0.8941018622436028,
+        0.9392841738994492,
+        1.0030360463490067
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5982852303518155,
+        1.041634677161775
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9447772155441955,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.041634677161775,
+        1.002026404000101,
+        0.9447772155441955,
+        0.5982852303518155,
+        0.802461294688542
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9999842571747926,
+        1.0001417055044717
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        0.9999842571747926,
+        1.0001417055044717,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9917140860537087,
+        1.0009030704394943
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9981985588470776,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9917140860537087,
+        1.0009030704394943,
+        0.9981985588470776,
+        0.9998996588400562,
+        0.9944055944055944
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7688977700179259,
+        1.0528062356002315
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9899781249398754,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.02218018762429,
+        1.0528062356002315,
+        0.9899781249398754,
+        0.7688977700179259,
+        0.9011370107927414
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.799236661880669,
+        1.040706997084548
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9842867005233082,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9842867005233082,
+        1.0348687518947965,
+        0.799236661880669,
+        0.9830172692021865,
+        1.040706997084548
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9998750370983615,
+        1.000124978519317
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.000124978519317,
+        0.9998750370983615,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9960811897106109,
+        1.0048548599170628
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9975801572897761,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9975801572897761,
+        1.0009111156104475,
+        1.0048548599170628,
+        0.9960811897106109,
+        0.9968787756745872
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9791274565889772,
+        1.0287251743165773
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0039188648181894,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0039188648181894,
+        1.0287251743165773,
+        0.9791274565889772,
+        0.9858520706449914,
+        1.0172886336990266
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7706257519970326,
+        1.0879255649046575
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.049396631426619,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0879255649046575,
+        0.7706257519970326,
+        1.049396631426619,
+        1.0829123641899765,
+        0.8391084973608192
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9940935028531385,
+        1.0027130225080385
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.000502512562814,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0027130225080385,
+        0.9940935028531385,
+        1.001609010458568,
+        1.000502512562814,
+        0.997796253631173
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8779570812296396,
+        1.0326931948392497
+      ],
+      "case": [
+        "python-oracle",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.000046408294995,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0283318919485203,
+        0.8779570812296396,
+        1.000046408294995,
+        1.0326931948392497,
+        0.9353611178279214
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8633524688674661,
+        1.170971230802509
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.1081857787530585,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.1081857787530585,
+        0.9993614202548469,
+        1.1348522057567203,
+        1.170971230802509,
+        0.8633524688674661
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9997147755374509,
+        1.000127501844223
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0000667651959103,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        0.9997147755374509,
+        1.0001274600549293,
+        1.0000667651959103,
+        1.000127501844223,
+        0.9999028934711032
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9990051730998806,
+        1.002488800398208
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0015925151786602,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9993052798729655,
+        0.9990051730998806,
+        1.0015925151786602,
+        1.0021875310728845,
+        1.002488800398208
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9388882751962377,
+        1.0965225536143397
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.004415633170546,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9676242589178713,
+        1.004415633170546,
+        1.0906003301677447,
+        1.0965225536143397,
+        0.9388882751962377
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8147811007031827,
+        1.583434675396812
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9698649950460171,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9209621657194755,
+        0.9698649950460171,
+        0.8147811007031827,
+        1.583434675396812,
+        1.213465287290741
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9997087193055383,
+        1.0005100631203112
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0000424923589633,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0005100631203112,
+        1.0000424923589633,
+        0.9998664615029758,
+        1.000212456636083,
+        0.9997087193055383
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9946393303865325,
+        1.0041560404269387
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9988684582743989,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9946393303865325,
+        0.9983081116646302,
+        1.0041560404269387,
+        0.9988684582743989,
+        1.0008484962760442
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8879122177133466,
+        1.4466343527119123
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.937377500913032,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.937377500913032,
+        0.9048553188698178,
+        0.8879122177133466,
+        1.4466343527119123,
+        1.1371721328674036
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7833428575263139,
+        1.3401583478709205
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0301230040108185,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9209599672425491,
+        1.0301230040108185,
+        0.7833428575263139,
+        1.3401583478709205,
+        1.1634530916365828
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9960890493381468,
+        1.0021118262268705
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0019059083157789,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0019059083157789,
+        1.0021118262268705,
+        0.9960890493381468,
+        1.0019120458891013,
+        0.9992970475999197
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8361870398441056,
+        1.494591824185425
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9729094390697279,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8361870398441056,
+        0.9729094390697279,
+        0.8743339943898746,
+        1.494591824185425,
+        0.9790818713698435
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8300709695265271,
+        1.136267307375238
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9425936270890926,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.8300709695265271,
+        0.9425936270890926,
+        1.136267307375238,
+        0.9650458033424921,
+        0.8943389409577548
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9963771663566043,
+        1.0041224970553593
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9975607376329398,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0041224970553593,
+        0.9976477506615701,
+        0.9964805943885032,
+        0.9975607376329398,
+        0.9963771663566043
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8009251016153762,
+        1.0276919713532013
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9804309189220682,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8009251016153762,
+        0.9699710993319209,
+        1.0150236585997692,
+        1.0276919713532013,
+        0.9804309189220682
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5961784157946782,
+        1.198652699161585
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9806041490537817,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.939760610068747,
+        0.5961784157946782,
+        0.9806041490537817,
+        1.198652699161585,
+        1.0743051455238186
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9998539541902977,
+        1.0
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9998701815024869,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        0.9998701793958473,
+        0.999983770580932,
+        1.0,
+        0.9998701815024869,
+        0.9998539541902977
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9952692501258178,
+        1.0024266936299293
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9988900100908173,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9952692501258178,
+        0.9988900100908173,
+        1.0024266936299293,
+        0.9988882150798464,
+        1.0006048387096773
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7762470528778168,
+        1.2090444758221437
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.069144224253483,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.069144224253483,
+        0.7762470528778168,
+        1.0227718740023284,
+        1.2090444758221437,
+        1.0962975355539912
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.488763695041485,
+        1.0347159080279134
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.988817143522571,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9969928744689952,
+        0.988817143522571,
+        0.8501155627900406,
+        1.0347159080279134,
+        0.488763695041485
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0,
+        1.0000162296824662
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0000162296824662,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9951985595678704,
+        1.0015034579532927
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9988993396037622,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9988993396037622,
+        1.000802970992673,
+        1.0015034579532927,
+        0.9964919314423173,
+        0.9951985595678704
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6591341191538032,
+        1.0520951759158574
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9589864515592138,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9589864515592138,
+        0.9735826089031158,
+        0.9407729492854432,
+        1.0520951759158574,
+        0.6591341191538032
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5355302561090075,
+        1.0752003499378726
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9097667982186495,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9097667982186495,
+        0.5355302561090075,
+        0.898361452148761,
+        1.0629122171652063,
+        1.0752003499378726
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9998712221819791,
+        1.0001448937043687
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0001448937043687,
+        1.0,
+        0.9998712221819791,
+        1.0000160972272527,
+        0.9998712221819791
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.999091000908999,
+        1.0052610279239174
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0006073489219556,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.999091000908999,
+        0.9998988366211431,
+        1.0006073489219556,
+        1.0017201254679753,
+        1.0052610279239174
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6707382711431832,
+        1.0934782693966276
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9037618787776904,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9037618787776904,
+        0.6707382711431832,
+        0.8204924041096829,
+        0.9799938672146761,
+        1.0934782693966276
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7742145572861989,
+        1.456749885628233
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9965229246908369,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.456749885628233,
+        0.9758855637250902,
+        0.7742145572861989,
+        1.1085904158365798,
+        0.9965229246908369
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9998712221819791,
+        1.0001287944038832
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0001287944038832,
+      "metric": "python_peak_alloc_bytes",
+      "paired_cost_ratios": [
+        1.0001287944038832,
+        1.0001287944038832,
+        0.9998712221819791,
+        0.9998712221819791,
+        1.0001287944038832
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.997292690263712,
+        1.003819095477387
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0001004621257785,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.997292690263712,
+        1.0001004621257785,
+        1.003819095477387,
+        1.0015033072760071,
+        0.9989978955807195
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8736113439064122,
+        1.38439232166193
+      ],
+      "case": [
+        "python-oracle",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0376167630027668,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.38439232166193,
+        1.0122063454349324,
+        0.8736113439064122,
+        1.1106775042372123,
+        1.0376167630027668
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9603340292275573,
+        1.0230515916575194
+      ],
+      "case": [
+        "rust-async",
+        "all",
+        "all",
+        "all",
+        0
+      ],
+      "median_cost_ratio": 0.9806034482758621,
+      "metric": "cpu_seconds_total",
+      "paired_cost_ratios": [
+        0.9603340292275573,
+        1.0077262693156732,
+        0.9806034482758621,
+        0.9619978284473397,
+        1.0230515916575194
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0062415325884737,
+        1.0457748797997761
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.035003991164533,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0062415325884737,
+        1.035003991164533,
+        1.0389763877142282,
+        1.0066949766767643,
+        1.0457748797997761
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5250408018891728,
+        0.5441834185228044
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.5296511802571496,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.5296511802571496,
+        0.5250408018891728,
+        0.5441834185228044,
+        0.5333010185799362,
+        0.5278517262047192
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8729146221786065,
+        0.9618320610687023
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9204545454545454,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9510348308934882,
+        0.9618320610687023,
+        0.8908296943231441,
+        0.8729146221786065,
+        0.9204545454545454
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9849437692152123,
+        1.0232833795417875
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0020049875600738,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0232833795417875,
+        1.0204544539727132,
+        0.9849437692152123,
+        0.9943638861909568,
+        1.0020049875600738
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8394488875181948,
+        1.0360553423147063
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9950552754289538,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0360553423147063,
+        0.993447421459325,
+        0.8394488875181948,
+        0.9950552754289538,
+        0.996365022224765
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6040467516530904,
+        0.6344836373154623
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.6163701279318757,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6040467516530904,
+        0.6179293134585464,
+        0.6344836373154623,
+        0.6101311526488319,
+        0.6163701279318757
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8079953311934637,
+        0.9578313253012049
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.8851983231215736,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8470779220779221,
+        0.9147562156926058,
+        0.8851983231215736,
+        0.9578313253012049,
+        0.8079953311934637
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9180459358873277,
+        1.0247842114128884
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9995261864955935,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0247842114128884,
+        0.992670805963629,
+        0.9180459358873277,
+        0.9995261864955935,
+        1.0041681932602813
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5949230633634003,
+        1.4845735326083376
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.1833113638350676,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.5949230633634003,
+        1.1833113638350676,
+        1.4845735326083376,
+        0.983069220208847,
+        1.2107679459427392
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9990448064598245,
+        1.0325993012502674
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.005939500890397,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9990448064598245,
+        1.0325993012502674,
+        1.001355194875004,
+        1.005939500890397,
+        1.0247242353974508
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9794444444444445,
+        1.0490693739424704
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0269058295964126,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0269058295964126,
+        0.9794444444444445,
+        1.04,
+        1.010662177328844,
+        1.0490693739424704
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7924757747381694,
+        1.0986829519209247
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.007065067320269,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7924757747381694,
+        1.0417138154630576,
+        1.0986829519209247,
+        0.9882545925631319,
+        1.007065067320269
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8115928054805306,
+        1.0724799606580393
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.973205914301552,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.8115928054805306,
+        0.973205914301552,
+        0.8584299798508016,
+        1.0724799606580393,
+        1.034539587203971
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9840486420969445,
+        1.0195930311743624
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0042276111831365,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        1.0195930311743624,
+        0.9990394766025076,
+        1.0107414556332917,
+        1.0042276111831365,
+        0.9840486420969445
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9227416798732171,
+        1.0118436636399526
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9835164835164835,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9476678043230944,
+        0.9227416798732171,
+        1.0045360824742269,
+        1.0118436636399526,
+        0.9835164835164835
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9209508817115655,
+        1.0317978649022275
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9785401269408106,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9209508817115655,
+        0.9785401269408106,
+        0.9442253831901358,
+        1.0311662515542868,
+        1.0317978649022275
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9370626969205279,
+        1.1004291332107239
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0204370081748033,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.1004291332107239,
+        0.9370626969205279,
+        1.0976277054265366,
+        0.9398700476524658,
+        1.0204370081748033
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9902801321575309,
+        0.99436209564346
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.992783909696006,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9925766085225245,
+        0.992783909696006,
+        0.9902801321575309,
+        0.9935443119150655,
+        0.99436209564346
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.022117962466488,
+        1.0584594222833563
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0333102012491326,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0491467576791809,
+        1.0301810865191148,
+        1.0333102012491326,
+        1.0584594222833563,
+        1.022117962466488
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9573599923055864,
+        1.0208862969890322
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.017014531596272,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0208862969890322,
+        1.017451517785056,
+        0.9573599923055864,
+        0.994161725691358,
+        1.017014531596272
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9084157115771423,
+        1.020373036264777
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9825468398824023,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.991177229084561,
+        1.020373036264777,
+        0.9825468398824023,
+        0.9822788459097376,
+        0.9084157115771423
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9931458989370326,
+        0.9943120690572205
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9935529117964351,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9943120690572205,
+        0.9931458989370326,
+        0.9935529117964351,
+        0.9937612905671819,
+        0.9933523581131468
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9889918887601391,
+        1.0600475624256838
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0269320843091334,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0510992275698159,
+        1.0269320843091334,
+        1.0600475624256838,
+        0.9889918887601391,
+        0.9976918638199653
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9694355672549125,
+        0.9965010659567813
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9812197882200391,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9965010659567813,
+        0.9786642720001871,
+        0.9694355672549125,
+        0.9812197882200391,
+        0.9913490114517605
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.659697134524786,
+        1.0348075152013563
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.949110019396659,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.949110019396659,
+        0.8181752386558555,
+        1.0146037729578574,
+        0.659697134524786,
+        1.0348075152013563
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.989862730744694,
+        0.9940569455369486
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9928736706022563,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9937471598875078,
+        0.9940569455369486,
+        0.989862730744694,
+        0.9928736706022563,
+        0.9909974802743813
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9853333333333333,
+        1.0375426621160408
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0115254237288136,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9853333333333333,
+        1.0061686086360522,
+        1.0177353342428377,
+        1.0375426621160408,
+        1.0115254237288136
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7672247740407299,
+        0.9839420314042713
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.8935201949810516,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9753166320986312,
+        0.8358118710604991,
+        0.8935201949810516,
+        0.7672247740407299,
+        0.9839420314042713
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9306128777931895,
+        1.1697630276008963
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.95822108104223,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0633247164213444,
+        0.9306128777931895,
+        0.95822108104223,
+        0.9480444692489642,
+        1.1697630276008963
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.992594286392764,
+        0.9946681820074252
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9930433608098724,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9946681820074252,
+        0.9935624732390408,
+        0.9930433608098724,
+        0.992594286392764,
+        0.9929366790237557
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9783372365339579,
+        1.0322959483264826
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0210896309314588,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.026439482961222,
+        1.0322959483264826,
+        1.0137149672033392,
+        1.0210896309314588,
+        0.9783372365339579
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9361481134719482,
+        1.063638702796384
+      ],
+      "case": [
+        "rust-async",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9804580351550887,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0493936327501991,
+        0.9797486283323483,
+        0.9804580351550887,
+        0.9361481134719482,
+        1.063638702796384
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9065100468776979,
+        1.1941812571099808
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9768991641510132,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9065100468776979,
+        1.1941812571099808,
+        1.0991001620337595,
+        0.9146945964491588,
+        0.9768991641510132
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.46090331525595657,
+        0.4932521343145372
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.4754843603452564,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.46090331525595657,
+        0.4754843603452564,
+        0.4751833636745498,
+        0.4932521343145372,
+        0.4909996887844547
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9668874172185431,
+        1.180319922443044
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0875420875420876,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0875420875420876,
+        1.180319922443044,
+        1.1142168674698796,
+        0.9668874172185431,
+        1.0488052872394509
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8642879389817116,
+        0.9964115227485165
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9381834901070981,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9381834901070981,
+        0.9107060521423658,
+        0.9964115227485165,
+        0.8642879389817116,
+        0.9819332992217524
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8996630418134476,
+        1.0929665404193103
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.057901870120516,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.057901870120516,
+        1.0653035447801544,
+        0.8996630418134476,
+        1.0929665404193103,
+        1.0265667431707683
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.541274778197848,
+        0.5702199481026807
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.5529688347827503,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.5702199481026807,
+        0.541274778197848,
+        0.5589819035293058,
+        0.5470577233531964,
+        0.5529688347827503
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8114303178484108,
+        1.059659969088099
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.8960584869675778,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0244131455399061,
+        0.8960584869675778,
+        0.829611908559277,
+        0.8114303178484108,
+        1.059659969088099
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9193876338357384,
+        1.0572353115918112
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0127404236249329,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0006191548043426,
+        1.0572353115918112,
+        0.9193876338357384,
+        1.0292780684781224,
+        1.0127404236249329
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9089296334514326,
+        1.189760728144407
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0463868631750728,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0463868631750728,
+        1.189760728144407,
+        0.9089296334514326,
+        1.069875616274954,
+        0.9986030685849016
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9788619316131715,
+        1.032679124716944
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0007908873583289,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9935708133348667,
+        1.0007908873583289,
+        1.032679124716944,
+        0.9788619316131715,
+        1.018581178955567
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.944920993227991,
+        1.0622480967308554
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9744560075685903,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.944920993227991,
+        0.9744560075685903,
+        0.9624687239366139,
+        1.0622480967308554,
+        1.0115526802218116
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9542495038490709,
+        1.058480838396651
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.027521791123198,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.058480838396651,
+        1.027521791123198,
+        0.9542495038490709,
+        0.9641686537132712,
+        1.0572131880899105
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9100805178026401,
+        1.0873310703186392
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9884707938428446,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9100805178026401,
+        0.9878792204519989,
+        0.9951608123696938,
+        0.9884707938428446,
+        1.0873310703186392
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9930162209494584,
+        1.023335154187991
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.996211202177433,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        1.0036061863123953,
+        0.9938263904519451,
+        0.996211202177433,
+        0.9930162209494584,
+        1.023335154187991
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8375634517766497,
+        1.0685667079719123
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.025140712945591,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8375634517766497,
+        1.0685667079719123,
+        0.9010903426791277,
+        1.0333183250787934,
+        1.025140712945591
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9369672832270104,
+        1.06976548239647
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9957756280016807,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9369672832270104,
+        0.9973162726238315,
+        0.9957756280016807,
+        0.9832515771596386,
+        1.06976548239647
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9652560063170899,
+        1.760279273493718
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.1592753793671333,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.760279273493718,
+        1.2312144871847281,
+        0.994785059901339,
+        1.1592753793671333,
+        0.9652560063170899
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7711058812966606,
+        1.0151803030769468
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9830247159108294,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9816480339841372,
+        1.0151803030769468,
+        0.9830247159108294,
+        1.0132722709590891,
+        0.7711058812966606
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0305343511450382,
+        1.0610687022900764
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0377358490566038,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0610687022900764,
+        1.0377358490566038,
+        1.0305343511450382,
+        1.0395364689843218,
+        1.0326308633582597
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8146363326045111,
+        1.4164595255736132
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0213983561347049,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.4164595255736132,
+        1.0213983561347049,
+        0.8146363326045111,
+        1.1146224993661196,
+        0.9495179168148029
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9167379714342132,
+        1.5236835817115735
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.1084467998690846,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.5236835817115735,
+        0.9800415834893232,
+        1.4632468637040188,
+        0.9167379714342132,
+        1.1084467998690846
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9750755951595317,
+        1.013492520277872
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0036236753222008,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.9911437214075425,
+        0.9750755951595317,
+        1.013492520277872,
+        1.0100068177385373,
+        1.0036236753222008
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0106716886377902,
+        1.0470219435736676
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0266089108910892,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0106716886377902,
+        1.0266089108910892,
+        1.0470219435736676,
+        1.0250312891113893,
+        1.0327662255828607
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9161668040749309,
+        1.1286030890843606
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0928742206551332,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.1286030890843606,
+        1.0609881716054128,
+        1.1183147015167099,
+        0.9161668040749309,
+        1.0928742206551332
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7312274660977831,
+        1.3874767353691322
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.893824975683562,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.7312274660977831,
+        1.3874767353691322,
+        0.8099796334012219,
+        0.9340914077480039,
+        0.893824975683562
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8813950356258602,
+        1.194419741077013
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.1013815815812276,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        1.1608539308149175,
+        1.1013815815812276,
+        0.8813950356258602,
+        0.9834581410325648,
+        1.194419741077013
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0129870129870129,
+        1.0423023578363384
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0258679373723623,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0258679373723623,
+        1.0129870129870129,
+        1.036401098901099,
+        1.025152957171992,
+        1.0423023578363384
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7839176435996554,
+        1.1262400933072243
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.920683446056009,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7839176435996554,
+        1.1262400933072243,
+        0.920683446056009,
+        0.8290193496795757,
+        1.0660061371478093
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9094802078941546,
+        1.4604291074135118
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.1015207114685142,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.1038709159568652,
+        0.9094802078941546,
+        1.068759323667884,
+        1.4604291074135118,
+        1.1015207114685142
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.978090689542125,
+        0.9946703440855694
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9910796425732493,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.978090689542125,
+        0.9910796425732493,
+        0.9850671425813223,
+        0.9923565552581086,
+        0.9946703440855694
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9861944777911165,
+        1.0282663316582914
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.027143738433066,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0282663316582914,
+        1.0,
+        1.0273722627737227,
+        1.027143738433066,
+        0.9861944777911165
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9884168085130745,
+        1.1686721254712613
+      ],
+      "case": [
+        "rust-async",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0347632312025183,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0347632312025183,
+        0.9884168085130745,
+        1.0168781461024659,
+        1.1686721254712613,
+        1.0577302464750225
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8520710059171597,
+        0.9402102496714849
+      ],
+      "case": [
+        "rust-blocking",
+        "all",
+        "all",
+        "all",
+        0
+      ],
+      "median_cost_ratio": 0.8789473684210526,
+      "metric": "cpu_seconds_total",
+      "paired_cost_ratios": [
+        0.890083632019116,
+        0.8789473684210526,
+        0.8520710059171597,
+        0.8711576193590582,
+        0.9402102496714849
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6332769070620398,
+        0.9680592788043061
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.7836877406267188,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.6332769070620398,
+        0.7836877406267188,
+        0.7919933971234189,
+        0.7653833698626279,
+        0.9680592788043061
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.38726918931473625,
+        0.4594324586953825
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.41694177488951106,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.38726918931473625,
+        0.41859896734414764,
+        0.4060604344906783,
+        0.41694177488951106,
+        0.4594324586953825
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8447684391080618,
+        0.9762826718296225
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9332399626517274,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9694619486185168,
+        0.9332399626517274,
+        0.8447684391080618,
+        0.9762826718296225,
+        0.8494400663625051
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7552418879876092,
+        1.1155697504359476
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.8945046935692791,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7552418879876092,
+        0.8945046935692791,
+        0.9171237941894549,
+        0.8917378663279926,
+        1.1155697504359476
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9059632853148863,
+        1.3855918011782358
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0655928996314317,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.319226342652372,
+        1.0655928996314317,
+        0.9827865150013655,
+        0.9059632853148863,
+        1.3855918011782358
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.4929371261986016,
+        0.5467286707036766
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.49679462541806146,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.530767239048777,
+        0.4929371261986016,
+        0.49679462541806146,
+        0.49378899070329163,
+        0.5467286707036766
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6229137199434229,
+        0.6975624435750828
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.6559202813599062,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.6975624435750828,
+        0.6559202813599062,
+        0.6229137199434229,
+        0.6256624825662482,
+        0.668416447944007
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9657588696286196,
+        1.3316989902639607
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.0360539569625302,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.2192008279986988,
+        1.0360539569625302,
+        0.9763839518108017,
+        0.9657588696286196,
+        1.3316989902639607
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0259672173739567,
+        1.209509131417346
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0705939902166317,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.0868754875424718,
+        1.0259672173739567,
+        1.0705939902166317,
+        1.0433819472331867,
+        1.209509131417346
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5581132952675922,
+        0.5779108963638367
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.5762857691548477,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.5762857691548477,
+        0.5581132952675922,
+        0.5702504659787229,
+        0.5777084570089303,
+        0.5779108963638367
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        1.0491891891891891,
+        1.0890599230346345
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0679933665008292,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0764192139737991,
+        1.0890599230346345,
+        1.0491891891891891,
+        1.0648999459167117,
+        1.0679933665008292
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9857982721580577,
+        1.0794984652801107
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.001804298594282,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0486610112036727,
+        1.001804298594282,
+        0.9857982721580577,
+        0.987115939897381,
+        1.0794984652801107
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9799530196034305,
+        1.2426572057237897
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0612466159133165,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.2426572057237897,
+        1.0612466159133165,
+        1.0588798993585373,
+        0.9799530196034305,
+        1.0981428178583248
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.4382748209560816,
+        0.45933496937832485
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.44387647186909446,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.45933496937832485,
+        0.44387647186909446,
+        0.4382748209560816,
+        0.4392005851171587,
+        0.4500371956667335
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8249359521776259,
+        0.900352733686067
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.8794662074903142,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.900352733686067,
+        0.8794662074903142,
+        0.8991228070175439,
+        0.8249359521776259,
+        0.8674438687392055
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9495575853886894,
+        1.1642765573015503
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0523411390188442,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.1642765573015503,
+        1.0523411390188442,
+        1.0096421721422082,
+        0.9495575853886894,
+        1.0819858383416172
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9495297135025471,
+        1.3302301365994846
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.1475163274062068,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.3302301365994846,
+        0.9495297135025471,
+        1.1475163274062068,
+        1.0018893975728507,
+        1.2585129252202953
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6317916979364865,
+        0.6331026224044497
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.6327414898215075,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6323565685226942,
+        0.6327510717694567,
+        0.6331026224044497,
+        0.6327414898215075,
+        0.6317916979364865
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9981785063752276,
+        1.0141800246609125
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0085889570552147,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9993924665856622,
+        0.9981785063752276,
+        1.0098219766728054,
+        1.0141800246609125,
+        1.0085889570552147
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9744150143313942,
+        1.1341792865972717
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 1.0219861943253585,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.0219861943253585,
+        0.9744150143313942,
+        1.000103450643978,
+        1.0282793819421607,
+        1.1341792865972717
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9340532428208892,
+        1.2547785691686795
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9375835168862432,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9340532428208892,
+        0.9356853597354008,
+        1.2547785691686795,
+        0.9375835168862432,
+        1.066488999798489
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6304647682224542,
+        0.6317121003608348
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.6313148813142533,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6314833755888322,
+        0.6304647682224542,
+        0.6313148813142533,
+        0.6317121003608348,
+        0.6306574212279686
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8984455958549222,
+        0.9169771154869611
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.8992207792207793,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8992207792207793,
+        0.899155227032735,
+        0.9169771154869611,
+        0.8984455958549222,
+        0.9036458333333334
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9001775903598189,
+        1.0545142435662567
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9698437797298382,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9001775903598189,
+        0.96192161774788,
+        1.0545142435662567,
+        0.9698437797298382,
+        1.050495173262967
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6959019409263495,
+        1.1862318219129413
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9073629331652208,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.8265121685804907,
+        0.9073629331652208,
+        0.6959019409263495,
+        1.053632917206179,
+        1.1862318219129413
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.604368726795029,
+        0.605771962235005
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.604975233196972,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.605095634931536,
+        0.604975233196972,
+        0.604744992377161,
+        0.605771962235005,
+        0.604368726795029
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9381924198250728,
+        1.0103280680437423
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 1.0,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0078883495145632,
+        0.9738562091503268,
+        0.9381924198250728,
+        1.0103280680437423,
+        1.0
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7898037297873011,
+        1.0438945375574606
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.8676631020452049,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7898037297873011,
+        0.8676631020452049,
+        0.8166922962894773,
+        0.9189777101455932,
+        1.0438945375574606
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8751300966208178,
+        1.174404849975353
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 1.0094071851431352,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.8751300966208178,
+        0.9864359482792693,
+        1.0094071851431352,
+        1.174404849975353,
+        1.170454596929693
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6024695807802111,
+        0.6041382709579204
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.603498818292626,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6024695807802111,
+        0.6041382709579204,
+        0.6033095089164261,
+        0.603498818292626,
+        0.603540434108733
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8696969696969697,
+        0.9140625
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.8987667009249743,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8987667009249743,
+        0.8907131862493587,
+        0.9140625,
+        0.8696969696969697,
+        0.9103699843668578
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8574618915300138,
+        1.146115311153499
+      ],
+      "case": [
+        "rust-blocking",
+        "one-shot",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9893506920614229,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8574618915300138,
+        0.9528044126940602,
+        0.9893506920614229,
+        1.0133609435611857,
+        1.146115311153499
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7404967932024821,
+        0.9810260316769369
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.869142218001112,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.7404967932024821,
+        0.9236267484739172,
+        0.869142218001112,
+        0.9810260316769369,
+        0.8392631990197298
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6251539032435315,
+        0.7528809776215026
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.671002479332889,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6251539032435315,
+        0.6825074504344504,
+        0.671002479332889,
+        0.6509748513211125,
+        0.7528809776215026
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7522935779816514,
+        0.8646864686468647
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.8196286472148541,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8196286472148541,
+        0.8228070175438597,
+        0.7809322033898305,
+        0.8646864686468647,
+        0.7522935779816514
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6942489351310939,
+        0.8980118048135202
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.7403462575716778,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7063676351682869,
+        0.7781874488104715,
+        0.7403462575716778,
+        0.8980118048135202,
+        0.6942489351310939
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.942893792143873,
+        1.0576560152291774
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.965209216779887,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.942893792143873,
+        1.0576560152291774,
+        0.9750083435586897,
+        0.965209216779887,
+        0.954895779395912
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.5032879805458035,
+        0.5113999548890568
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.5068476748247219,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.5104968514341371,
+        0.5068476748247219,
+        0.5066106874570141,
+        0.5113999548890568,
+        0.5032879805458035
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6699772985244041,
+        0.7080689029918404
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.6911898274296094,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.6839541547277938,
+        0.7080689029918404,
+        0.6917584052365368,
+        0.6911898274296094,
+        0.6699772985244041
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9068059605648546,
+        0.9907935018907797
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9338589037873399,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.9644483299181678,
+        0.9907935018907797,
+        0.9231644523562934,
+        0.9338589037873399,
+        0.9068059605648546
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6207992788898393,
+        0.9851380311374333
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.8303240321348876,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.8303240321348876,
+        0.9851380311374333,
+        0.9686865744112649,
+        0.6207992788898393,
+        0.7660376012122383
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6243801704331535,
+        0.707218686914727
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.6343702208444613,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.6285284362079726,
+        0.6243801704331535,
+        0.707218686914727,
+        0.6992492024151808,
+        0.6343702208444613
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8264925373134329,
+        0.9039874081846799
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.8837322911577918,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8264925373134329,
+        0.8543594739405748,
+        0.8837322911577918,
+        0.9039874081846799,
+        0.8895
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.532602145956003,
+        0.8155416442728224
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.7462980076587609,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7462980076587609,
+        0.8155416442728224,
+        0.7781580472851152,
+        0.532602145956003,
+        0.6427885679084954
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9062350873977253,
+        1.5078757040982878
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9265864541460607,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9074633599582468,
+        0.9265864541460607,
+        0.9381950262277097,
+        1.5078757040982878,
+        0.9062350873977253
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.41820855563087833,
+        0.43437484660855025
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.42749855320190594,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.43437484660855025,
+        0.42728579536155004,
+        0.41820855563087833,
+        0.43062113171779975,
+        0.42749855320190594
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8405495420482931,
+        0.9637952559300874
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.8688663282571912,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.8604455653635982,
+        0.8688663282571912,
+        0.8405495420482931,
+        0.9637952559300874,
+        0.9000857632933105
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8611721341891855,
+        1.20313773410847
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "large",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.8869605270051987,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8655071495913328,
+        0.9584158098834058,
+        0.8869605270051987,
+        1.20313773410847,
+        0.8611721341891855
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.7142559014224124,
+        0.9901570743611336
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.8135586880800431,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9901570743611336,
+        0.8135586880800431,
+        0.7142559014224124,
+        0.7944982844760128,
+        0.9422760956308889
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.33508406725691603,
+        0.34381216690937005
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.3383252407398607,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.34381216690937005,
+        0.3420833536603999,
+        0.33832070994768443,
+        0.3383252407398607,
+        0.33508406725691603
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9666666666666667,
+        1.0138801261829653
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.9908759124087592,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        1.0138801261829653,
+        1.0031017369727047,
+        0.9908759124087592,
+        0.9779816513761468,
+        0.9666666666666667
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.690340390951639,
+        0.8953459978237871
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        1
+      ],
+      "median_cost_ratio": 0.717871536590572,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8953459978237871,
+        0.746267565762213,
+        0.690340390951639,
+        0.717871536590572,
+        0.7041812484062421
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9352160533401718,
+        1.7495877480254285
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 1.086068069423065,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        1.7495877480254285,
+        0.9913389476937342,
+        0.9352160533401718,
+        1.086068069423065,
+        1.1406087076275355
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.3359872792685134,
+        0.341651870324673
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.3401996629445071,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.341651870324673,
+        0.339648527889798,
+        0.3359872792685134,
+        0.3409803145157648,
+        0.3401996629445071
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9304956896551724,
+        0.954520244037715
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9411764705882353,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9304956896551724,
+        0.954520244037715,
+        0.9411764705882353,
+        0.9357451403887689,
+        0.9538888888888889
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8011028443743925,
+        1.2023280020327771
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "buffered",
+        4
+      ],
+      "median_cost_ratio": 0.9016920787395638,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        1.2023280020327771,
+        0.8413343220061213,
+        0.8011028443743925,
+        0.9016920787395638,
+        0.9383400627791815
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6674596821342159,
+        1.5794617452230735
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9642135548838638,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9642135548838638,
+        0.7279654177097441,
+        1.119515497883502,
+        0.6674596821342159,
+        1.5794617452230735
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.36794324501235287,
+        0.37504474825844814
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.3722244261317917,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.37504474825844814,
+        0.37219793905126913,
+        0.3722244261317917,
+        0.37305781600302895,
+        0.36794324501235287
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9369747899159664,
+        1.0131004366812226
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.9651376146788991,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.951044776119403,
+        0.9369747899159664,
+        1.0131004366812226,
+        0.9651376146788991,
+        0.9798288508557457
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.6645426519297912,
+        0.9969299344321536
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        1
+      ],
+      "median_cost_ratio": 0.7860839568437934,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.7860839568437934,
+        0.6645426519297912,
+        0.8614359723220123,
+        0.7123987268640806,
+        0.9969299344321536
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.916465550925789,
+        1.4267981431426027
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9533276788671665,
+      "metric": "latency_p95_ms",
+      "paired_cost_ratios": [
+        0.9466320708820452,
+        0.9533276788671665,
+        0.9996719415183609,
+        1.4267981431426027,
+        0.916465550925789
+      ],
+      "status": "inconclusive"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.370711319958149,
+        0.37283005816762327
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.37142973877004143,
+      "metric": "native_total_allocated_bytes",
+      "paired_cost_ratios": [
+        0.37102375171910446,
+        0.37142973877004143,
+        0.370711319958149,
+        0.37251064031256725,
+        0.37283005816762327
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.9058577405857741,
+        0.9340776182881446
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.9174214171550347,
+      "metric": "rss_peak_bytes",
+      "paired_cost_ratios": [
+        0.9143927233814875,
+        0.9174214171550347,
+        0.9340776182881446,
+        0.9236559139784947,
+        0.9058577405857741
+      ],
+      "status": "passed"
+    },
+    {
+      "bootstrap_95_interval": [
+        0.8081782462325525,
+        1.0434950564378926
+      ],
+      "case": [
+        "rust-blocking",
+        "pooled",
+        "small",
+        "streaming",
+        4
+      ],
+      "median_cost_ratio": 0.8527451620614347,
+      "metric": "throughput_requests_per_second",
+      "paired_cost_ratios": [
+        0.8094769534494095,
+        0.8081782462325525,
+        0.8527451620614347,
+        1.0434950564378926,
+        0.8817994531917998
+      ],
+      "status": "passed"
+    }
+  ],
+  "oracle_control_unstable": true,
+  "pairs": 5,
+  "qualification_scope": "core",
+  "release_gate": true,
+  "smoke_only": false,
+  "sources": [
+    "3c689390cd906175eb17894856a7917f9c1618a0",
+    "b330a36d52a2531e8e7a8b3adeefefa2937e4656"
+  ],
+  "status": "inconclusive"
+}

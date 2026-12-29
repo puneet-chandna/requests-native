@@ -17,21 +17,21 @@ Requests Native は、使い慣れた Python の <code>requests</code> API を�
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1">1.0.1 リリース</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">1.1.0 リリース</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">インストール</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Issue</a>
 
 </p>
 
-## Rust：安定版 1.0.1
+## Rust：安定版 1.1.0
 
-この更新はドキュメントとバージョンのメタデータのみを変更し、実装は 1.0.0 と同じです。
+このリリースはブロッキングと Python の経路でリクエストごとのコストを下げます。公開 API に変更はありません。
 
 **Rust 1.98.1 以降**を使い、次の依存関係を追加してください。
 
 ```toml
 [dependencies]
-requests-native = "1.0.1"
+requests-native = "1.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 接続プールを再利用するには、同じクライアントを使い続けてください。
 
-## Python：改良された 1.0.1 のソースをインストール
+## Python：改良された 1.1.0 のソースをインストール
 
 PyPI への公開は近日中を予定しており、公開設定を仕上げています。
 Python の配布パッケージは**まだ PyPI に公開されていません**。
-今は改良された `v1.0.1` のソースを利用してください。このリリースには Python の安定版 wheel は含まれていません。
+今は改良された `v1.1.0` のソースを利用してください。このリリースには Python の安定版 wheel は含まれていません。
 
 **CPython 3.10+**、Git、リポジトリで固定された **Rust 1.98.1** ツールチェーン、
 ネイティブ C/C++ コンパイラ（Windows では MSVC Build Tools）が必要です。
@@ -97,7 +97,7 @@ Windows PowerShell では、次のコマンドを使います。
 タグ付きのソースをインストールします。
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.0.1"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
 ```
 
 使い慣れた API を利用できます。
@@ -111,7 +111,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-配布パッケージは `requests-native` **1.0.1** です。`import requests` と
+配布パッケージは `requests-native` **1.1.0** です。`import requests` と
 `requests.__version__ == "2.34.2"` は、Requests との互換性のために元の識別情報を維持しています。
 
 **元の `requests` とは別の環境を使ってください。** 両方の配布パッケージは
@@ -123,7 +123,7 @@ with requests.Session() as session:
 ## 性能
 
 公開された 1.0.0 の Rust コアを、各ネイティブクライアントで対応する 16 種類のワークロードを使い、ローカルのループバック比較で五組の測定により評価しました。
-[1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1) のランタイム実装は同じです。
+[1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) ではランタイム実装が変わっています。以下の数値は 1.0.0 のもので、新しい測定結果ではありません。
 
 | ネイティブクライアント | 元の Requests に対するスループット比の中央値 | 元の Requests に対する最大観測スループット比 | 最大観測スループット（リクエスト/秒） | ベータ版に対するスループット比の中央値 |
 | --- | --- | --- | --- | --- |
@@ -133,6 +133,7 @@ with requests.Session() as session:
 比率の中央値は、五組の測定でワークロードごとに求めた 16 個の比率の中央値を、さらに中央値でまとめたものです。
 ピーク値は各レポートの単一測定で観測された最大値であり、通常の性能を表すものではありません。最大比率と最大リクエスト数/秒は、異なる測定から得られる場合があります。
 改善幅はワークロードによって異なります。オラクルの対照測定が不安定なため、統計的な不確実性が残っています。
+これらの数値はネイティブ Rust クライアントのものです。Python から呼び出した場合、1.1.0 は元の Requests より依然として遅く、ローカルでの 1 回の測定ではスループットは約半分でした。
 [測定方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)と[正確なソースに紐づく検証記録](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)を参照してください。
 
 ## 互換性と開発

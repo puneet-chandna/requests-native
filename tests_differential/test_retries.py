@@ -256,6 +256,7 @@ def test_complete_retry_behavior_dependencies_fall_back_then_restore(monkeypatch
         assert snapshot(retry)["eligible"] is True
 
 
+@pytest.mark.usefixtures("strict_admission")
 def test_retry_function_behavior_mutations_fall_back_then_restore():
     retry = Retry(total=1)
     function = Retry.is_retry

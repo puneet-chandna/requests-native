@@ -4754,7 +4754,7 @@ DEALINGS IN THE SOFTWARE.
 
 ----- END flate2 1.1.10 -----
 
------ BEGIN form_urlencoded 1.2.2 -----
+----- BEGIN form_urlencoded 1.2.3 -----
 Declared license: MIT OR Apache-2.0
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -4989,7 +4989,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END form_urlencoded 1.2.2 -----
+----- END form_urlencoded 1.2.3 -----
 
 ----- BEGIN futures-channel 0.3.34 -----
 Declared license: MIT OR Apache-2.0
@@ -9876,7 +9876,7 @@ DEALINGS IN THE SOFTWARE.
 
 ----- END percent-encoding 2.3.2 -----
 
------ BEGIN pin-project-lite 0.2.17 -----
+----- BEGIN pin-project-lite 0.2.19 -----
 Declared license: Apache-2.0 OR MIT
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -10085,7 +10085,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END pin-project-lite 0.2.17 -----
+----- END pin-project-lite 0.2.19 -----
 
 ----- BEGIN portable-atomic 1.15.0 -----
 Declared license: Apache-2.0 OR MIT
@@ -12548,7 +12548,7 @@ Zoe Paraskevopoulou <zoe.paraskevopoulou@gmail.com>
 
 ----- END ring 0.17.14 -----
 
------ BEGIN rustls 0.23.45 -----
+----- BEGIN rustls 0.23.46 -----
 Declared license: Apache-2.0 OR ISC OR MIT
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -12800,7 +12800,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END rustls 0.23.45 -----
+----- END rustls 0.23.46 -----
 
 ----- BEGIN rustls-native-certs 0.8.4 -----
 Declared license: Apache-2.0 OR ISC OR MIT
@@ -13569,7 +13569,7 @@ DEALINGS IN THE SOFTWARE.
 
 ----- END rustls-pki-types 1.15.1 -----
 
------ BEGIN rustls-webpki 0.103.15 -----
+----- BEGIN rustls-webpki 0.103.17 -----
 Declared license: ISC
 Reviewed obligations: ISC
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -13595,7 +13595,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 The files under third-party/chromium are licensed as described in
 third-party/chromium/LICENSE.
 
------ END rustls-webpki 0.103.15 -----
+----- END rustls-webpki 0.103.17 -----
 
 ----- BEGIN schannel 0.1.29 -----
 Declared license: MIT
@@ -14077,7 +14077,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ----- END security-framework-sys 2.17.0 -----
 
------ BEGIN serde 1.0.229 -----
+----- BEGIN serde 1.0.230 -----
 Declared license: MIT OR Apache-2.0
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -14285,9 +14285,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END serde 1.0.229 -----
+----- END serde 1.0.230 -----
 
------ BEGIN serde_core 1.0.229 -----
+----- BEGIN serde_core 1.0.230 -----
 Declared license: MIT OR Apache-2.0
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -14495,9 +14495,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END serde_core 1.0.229 -----
+----- END serde_core 1.0.230 -----
 
------ BEGIN serde_derive 1.0.229 -----
+----- BEGIN serde_derive 1.0.230 -----
 Declared license: MIT OR Apache-2.0
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -14705,7 +14705,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END serde_derive 1.0.229 -----
+----- END serde_derive 1.0.230 -----
 
 ----- BEGIN sha1 0.11.0 -----
 Declared license: MIT OR Apache-2.0
@@ -16457,7 +16457,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ----- END tinystr 0.8.4 -----
 
------ BEGIN tokio 1.53.1 -----
+----- BEGIN tokio 1.53.3 -----
 Declared license: MIT
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -16485,7 +16485,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
------ END tokio 1.53.1 -----
+----- END tokio 1.53.3 -----
 
 ----- BEGIN tokio-macros 2.7.2 -----
 Declared license: MIT
@@ -17293,7 +17293,7 @@ Cargo source: registry+https://github.com/rust-lang/crates.io-index
 
 ----- END untrusted 0.9.0 -----
 
------ BEGIN url 2.5.8 -----
+----- BEGIN url 2.5.9 -----
 Declared license: MIT OR Apache-2.0
 Reviewed obligations: MIT
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -17528,7 +17528,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
------ END url 2.5.8 -----
+----- END url 2.5.9 -----
 
 ----- BEGIN utf8_iter 1.0.4 -----
 Declared license: Apache-2.0 OR MIT
@@ -21202,7 +21202,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ----- END yoke 0.8.3 -----
 
------ BEGIN yoke-derive 0.8.3 -----
+----- BEGIN yoke-derive 0.8.4 -----
 Declared license: Unicode-3.0
 Reviewed obligations: Unicode-3.0
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -21255,7 +21255,7 @@ SPDX-License-Identifier: Unicode-3.0
 Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
------ END yoke-derive 0.8.3 -----
+----- END yoke-derive 0.8.4 -----
 
 ----- BEGIN zerofrom 0.1.8 -----
 Declared license: Unicode-3.0
@@ -21798,7 +21798,7 @@ freely, subject to the following restrictions:
 
 ----- END zlib-rs 0.6.8 -----
 
------ BEGIN zstd 0.14.0 -----
+----- BEGIN zstd 0.14.3 -----
 Declared license: BSD-3-Clause
 Reviewed obligations: BSD-3-Clause
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -21833,9 +21833,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
------ END zstd 0.14.0 -----
+----- END zstd 0.14.3 -----
 
------ BEGIN zstd-safe 8.0.0 -----
+----- BEGIN zstd-safe 8.2.0 -----
 Declared license: BSD-3-Clause
 Reviewed obligations: BSD-3-Clause
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -21870,9 +21870,9 @@ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
------ END zstd-safe 8.0.0 -----
+----- END zstd-safe 8.2.0 -----
 
------ BEGIN zstd-sys 2.1.0+zstd.1.5.7 -----
+----- BEGIN zstd-sys 2.1.2+zstd.1.5.7 -----
 Declared license: BSD-3-Clause
 Reviewed obligations: MIT AND BSD-3-Clause
 Cargo source: registry+https://github.com/rust-lang/crates.io-index
@@ -21976,4 +21976,4 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
------ END zstd-sys 2.1.0+zstd.1.5.7 -----
+----- END zstd-sys 2.1.2+zstd.1.5.7 -----

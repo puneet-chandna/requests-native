@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 import sys
 import types
@@ -24,7 +25,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ORACLE_ROOT = REPOSITORY_ROOT.parent / "requests"
 _CASE_MODULE = "__differential_case__"
 _CHILD_ARGUMENT = "--child"
-# macOS runners exceeded the old 10-second cutoff; stay bounded within job limits.
+# Slow runners exceeded the old 10-second cutoff; stay bounded within job limits.
 _DEFAULT_TIMEOUT_SECONDS = 60.0
 _TIMEOUT_ENVIRONMENT = "REQUESTS_DIFFERENTIAL_TIMEOUT"
 _TARGET_ENVIRONMENT = "REQUESTS_DIFFERENTIAL_TARGET"
@@ -33,6 +34,9 @@ _REWRITE_ROOT_ENVIRONMENT = "REQUESTS_DIFFERENTIAL_REWRITE_ROOT"
 _MAX_DIAGNOSTIC_CHARS = 2048
 _PRESERVED_ENVIRONMENT = (
     "COMSPEC",
+    # Cases that pin the exhaustive per-request facade admission opt in through
+    # this variable, which their child processes must inherit.
+    "REQUESTS_NATIVE_STRICT_ADMISSION",
     "DYLD_LIBRARY_PATH",
     "LANG",
     "LC_ALL",
@@ -431,6 +435,29 @@ def _write_all(descriptor: int, content: bytes) -> None:
         if written == 0:
             raise RuntimeError("protocol descriptor accepted zero bytes")
         remaining = remaining[written:]
+
+
+def answer_loopback_names_locally() -> None:
+    """Keep macOS from waiting on DNS each time a process starts a test server.
+
+    ``http.server`` asks for the name of its own address. With most Python builds
+    on GitHub's macOS runners, the first such call in every process waits 35
+    seconds for a DNS answer about 127.0.0.1 before it returns "localhost".
+    Entries in /etc/hosts do not prevent it. Both implementations pay it, so it
+    says nothing about either of them.
+    """
+    system_lookup = socket.gethostbyaddr
+
+    def gethostbyaddr(address: str) -> tuple[str, list[str], list[str]]:
+        if address in ("127.0.0.1", "::1"):
+            return "localhost", [], [address]
+        return system_lookup(address)
+
+    socket.gethostbyaddr = gethostbyaddr
+
+
+if sys.platform == "darwin":
+    answer_loopback_names_locally()
 
 
 def _child_main() -> None:

@@ -26,8 +26,7 @@ For the release performance gate:
 ```
 
 The `.github/workflows/evaluate.yml` workflow runs this identical command on
-`namespace-profile-puneet-chandna`; its smoke input selects the quick check.
-Windows/macOS packaging and qualification retain their GitHub runners. Neither
+a GitHub-hosted Linux runner; its smoke input selects the quick check. Neither
 mode publishes packages or creates a GitHub release.
 Manual CI exposes the same pair/request/warm-up counts and per-case deadline,
 with a 90- or 180-minute job deadline. Defaults remain five pairs, 100 requests,

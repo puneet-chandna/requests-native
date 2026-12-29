@@ -1,11 +1,45 @@
-# Requests Native 1.0.1 release status and 1.0.0 readiness history
+# Requests Native release status and readiness history
 
-## Documentation-only 1.0.1 patch
+## 1.1.0 Rust core candidate
+
+Version 1.1.0 changes the runtime, so it was measured again: five complete
+`core` pairs on one Linux laptop on 2026-12-29, baseline v1.0.1
+(`3c689390cd906175eb17894856a7917f9c1618a0`) against
+`b330a36d52a2531e8e7a8b3adeefefa2937e4656`, with 500 oracle and 3,000 native
+requests per case and eight warm-ups per worker.
+
+The result is **inconclusive**: 169 metrics passed, 26 were inconclusive and
+none showed a confirmed regression. Samples and CPU/RSS evidence are
+sufficient; oracle controls are unstable. The accepted-warning policy applies,
+without a parity or superiority claim.
+
+Median cost against 1.0.1 across the 16 cases of each surface:
+
+| Surface | Time per request | Allocated bytes | Peak RSS |
+| --- | --- | --- | --- |
+| Rust blocking | 0.90 | 0.50 | 0.91 |
+| Rust async | 1.00 | 0.99 | 1.03 |
+
+Blocking gains are largest for a single caller on a pooled connection
+(0.72–0.79). Async speed is unchanged. The Python layer is outside this scope;
+a single local run of its 16 cases on 2026-12-29 gave a median 0.54 times the
+throughput of original Requests (0.32–0.79).
+
+The [comparison](../../benchmarks/release-evidence/core-1.1.0-b330a36-comparison.json)
+is committed. The ten raw reports belong in the GitHub release as
+`core-1.1.0-b330a36.tar.gz`, SHA256
+`87afddd103e85fd8903aacf146e5ad7c5309472279daa88eee246dad2ab797ac`.
+Hosted results, including the Windows, macOS and PyPy wheel matrix, are recorded
+on [pull request 2](https://github.com/puneet-chandna/requests-native/pull/2).
+From this version every job uses a standard GitHub-hosted runner; the
+Namespace references below describe earlier runs.
+
+## Documentation-only 1.0.1 patch (historical)
 
 Rust crate [`requests-native` 1.0.1](https://crates.io/crates/requests-native/1.0.1)
-is the published documentation and version-metadata patch. Its runtime
+is a published documentation and version-metadata patch. Its runtime
 implementation is unchanged from 1.0.0; Rust and Python distribution metadata
-are aligned at 1.0.1, while Requests import compatibility remains 2.34.2.
+were aligned at 1.0.1, while Requests import compatibility remains 2.34.2.
 The [v1.0.1 release](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1)
 includes the crate and its qualification manifest, which records the exact
 source, archive checksum and equivalence to published 1.0.0.
@@ -43,9 +77,9 @@ succeeded after owner review, with the registry checksum matching the qualified
 ## Python publication remains deferred
 
 The Python distribution is not published to PyPI. Publishing setup is being
-finalized for planned publication in the coming days. Its current `1.0.1`
+finalized for planned publication in the coming days. Its current `1.1.0`
 metadata and `requests.__version__ == 2.34.2` remain distinct; source installation
-targets `v1.0.1`. No complete stable Python artifact set is qualified. The
+targets `v1.1.0`. No complete stable Python artifact set is qualified. The
 historical 1.0.0 c108
 [artifact run 37602930857](https://github.com/puneet-chandna/requests-native/actions/runs/37602930857)
 passed all seven Windows lanes without accepted TLS failures, but failed a

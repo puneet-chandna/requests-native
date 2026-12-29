@@ -31211,7 +31211,7 @@ def test_session_native_source_rejects_compatibility_escape_hatches() -> None:
         ),
         (
             "crates/requests-python/src/adapters.rs",
-            "7775e84e0f087a8a48c391b14c6299a50d3d5b994d09693124a614c05cd465e9",
+            "f1b9801929237aca23d3dd15544425522f750f7e8d682efcdfa950e54f74a72a",
         ),
         (
             "crates/requests-python/src/body.rs",

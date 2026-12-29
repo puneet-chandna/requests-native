@@ -1,6 +1,26 @@
 Release History
 ===============
 
+Requests Native 1.1.0 (2026-12-29)
+----------------------------------
+
+- Lowered the per-request cost of the Python compatibility layer: admission
+  checks reuse recorded proofs, and parsed URLs and environment proxies are
+  cached until their inputs change.
+- Blocking requests are driven on the calling thread, with connections owned by
+  a small shared reactor, instead of handing every request to a worker thread.
+- The Python layer no longer detects in-place mutation of an existing function
+  or descriptor (for example assigning ``__code__``) by default. Replaced,
+  added or shadowed attributes are still detected. Set
+  ``REQUESTS_NATIVE_STRICT_ADMISSION=1`` to restore the exhaustive check.
+- PyPy now uses the native transport by default instead of falling back to
+  Python. Native responses are freed there and SOCKS proxies work.
+- Updated locked dependencies past published advisories in ``rustls``,
+  ``rustls-webpki``, ``tokio``, ``url`` and ``zstd``. The lockfile covers wheels
+  and source builds; Rust applications should run ``cargo update`` themselves.
+- Added a version-independent protected workflow for publishing the Rust core.
+
+
 Requests Native 1.0.1 documentation patch (2026-10-08)
 --------------------------------------------------------
 

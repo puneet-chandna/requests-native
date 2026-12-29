@@ -17,21 +17,21 @@ y cuerpos de solicitud y respuesta en streaming.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1">Versión 1.0.1</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">Versión 1.1.0</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Instalación</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Incidencias</a>
 
 </p>
 
-## Rust: versión estable 1.0.1
+## Rust: versión estable 1.1.0
 
-Esta actualización de documentación y metadatos de versión mantiene la implementación de 1.0.0.
+Esta versión reduce el coste por solicitud en las rutas bloqueante y de Python. La API pública no cambia.
 
 Usa **Rust 1.98.1 o posterior** y añade:
 
 ```toml
 [dependencies]
-requests-native = "1.0.1"
+requests-native = "1.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Reutiliza un cliente para reutilizar su grupo de conexiones.
 
-## Python: instala el código fuente mejorado de 1.0.1
+## Python: instala el código fuente mejorado de 1.1.0
 
 La publicación en PyPI está prevista para los próximos días; se está ultimando
 la configuración de publicación. La distribución de Python **todavía no está publicada en PyPI**;
-por ahora, usa el código fuente mejorado de `v1.0.1`. Esta versión no incluye wheels estables de Python.
+por ahora, usa el código fuente mejorado de `v1.1.0`. Esta versión no incluye wheels estables de Python.
 
 Necesitas **CPython 3.10+**, Git, la cadena de herramientas **Rust 1.98.1** fijada por el repositorio
 y un compilador nativo de C/C++ (MSVC Build Tools en Windows). Instala Rust mediante
@@ -97,7 +97,7 @@ O en Windows PowerShell:
 Instala el código fuente de la etiqueta:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.0.1"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
 ```
 
 Usa la API de siempre:
@@ -111,7 +111,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-La distribución es `requests-native` **1.0.1**; `import requests` y
+La distribución es `requests-native` **1.1.0**; `import requests` y
 `requests.__version__ == "2.34.2"` conservan la identidad de compatibilidad con Requests.
 
 **Usa un entorno separado del paquete `requests` original.** Ambas distribuciones
@@ -123,7 +123,7 @@ Las comprobaciones actuales de Windows pasaron sin aceptar fallos de TLS; la [in
 ## Rendimiento
 
 El núcleo de Rust publicado en 1.0.0 se midió en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente nativo.
-La versión [1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1) mantiene la misma implementación en tiempo de ejecución.
+La versión [1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) cambia la implementación; estas cifras describen 1.0.0 y no son una medición nueva.
 
 | Cliente nativo | Razón mediana de solicitudes por segundo frente a Requests original | Razón máxima observada frente a Requests original | Máximo observado de solicitudes por segundo | Razón mediana de solicitudes por segundo frente a la beta |
 | --- | --- | --- | --- | --- |
@@ -133,6 +133,7 @@ La versión [1.0.1](https://github.com/puneet-chandna/requests-native/releases/t
 Las razones medianas resumen las 16 razones medianas por carga de trabajo calculadas en los cinco pares.
 Los máximos son las observaciones más altas de una sola medición en los informes, no el rendimiento típico; la razón máxima y el máximo de solicitudes por segundo pueden proceder de mediciones distintas.
 Las mejoras varían según la carga; la inestabilidad de los controles del oráculo deja incertidumbre estadística.
+Estas cifras corresponden a los clientes nativos de Rust. Desde Python, 1.1.0 sigue siendo más lento que Requests original: aproximadamente la mitad de su rendimiento en una ejecución local.
 Consulta la [metodología](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) y las [pruebas vinculadas al código fuente exacto](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilidad y desarrollo

@@ -17,21 +17,21 @@ and streaming request and response bodies.
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1">1.0.1 release</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">1.1.0 release</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Installation</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Issues</a>
 
 </p>
 
-## Rust: stable 1.0.1
+## Rust: stable 1.1.0
 
-This documentation and version-metadata patch leaves the implementation unchanged from 1.0.0.
+This release lowers per-request cost in the blocking and Python paths. The public API is unchanged.
 
 Use **Rust 1.98.1 or newer** and add:
 
 ```toml
 [dependencies]
-requests-native = "1.0.1"
+requests-native = "1.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 Reuse a client to reuse its connection pool.
 
-## Python: install the improved 1.0.1 source
+## Python: install the 1.1.0 source
 
 PyPI publication is planned for the coming days; publishing setup is being
 finalized. The Python distribution is **not published to PyPI** yet; use the
-improved `v1.0.1` source now. This release does not include stable Python wheels.
+`v1.1.0` source now. This release does not include stable Python wheels.
 
 You need **CPython 3.10+**, Git, the repository-pinned **Rust 1.98.1** toolchain,
 and a native C/C++ compiler (MSVC Build Tools on Windows). Install Rust through
@@ -97,7 +97,7 @@ Or in Windows PowerShell:
 Install the tagged source:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.0.1"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
 ```
 
 Use the familiar API:
@@ -111,7 +111,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-The distribution is `requests-native` **1.0.1**; `import requests` and
+The distribution is `requests-native` **1.1.0**; `import requests` and
 `requests.__version__ == "2.34.2"` retain the Requests compatibility identity.
 
 **Use a separate environment from upstream `requests`.** Both distributions
@@ -123,7 +123,7 @@ Current Windows checks passed without accepted TLS failures; the unreproduced hi
 ## Performance
 
 The published 1.0.0 Rust core was measured in a local loopback comparison in five pairs, with 16 matched workloads per native client.
-Version [1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1) has the same runtime implementation.
+Version [1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) changes the runtime; these figures describe 1.0.0, not a new measurement.
 
 | Native client | Median throughput ratio vs original Requests | Max observed throughput ratio vs original Requests | Peak observed throughput (requests/s) | Median throughput ratio vs beta |
 | --- | --- | --- | --- | --- |
@@ -133,13 +133,17 @@ Version [1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v
 Median ratios summarize the 16 per-workload median ratios across five pairs.
 Peaks are the highest single-report observations, not typical performance; the maximum ratio and peak requests/s can come from different observations.
 Gains vary by workload; unstable oracle controls leave statistical uncertainty.
+These figures are for the native Rust clients. Called from Python, 1.1.0 is still slower than original Requests: about half its throughput in one local run.
 See the [methodology](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) and [exact-source evidence](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibility and development
 
 Built-in `Session`/`HTTPAdapter` traffic uses the native transport. Custom
-adapters, subclasses, monkeypatching and unsupported extension behavior can
-fall back to Python before native I/O. Test integrations with your own workload.
+adapters, subclasses, monkeypatched or reconfigured urllib3 objects and
+unsupported extension behavior fall back to Python before native I/O. Rewriting
+an existing function's `__code__` in place is only detected with
+`REQUESTS_NATIVE_STRICT_ADMISSION=1`; see the [porting guide](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md).
+Test integrations with your own workload.
 
 See the [API compatibility inventory](https://github.com/puneet-chandna/requests-native/blob/main/API_COMPATIBILITY.tsv),
 [porting guide](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md) and

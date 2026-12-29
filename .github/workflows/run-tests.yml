@@ -64,9 +64,9 @@ permissions:
 
 jobs:
   build:
-    name: Editable anchor (3.14, Namespace Linux)
-    runs-on: namespace-profile-puneet-chandna
-    timeout-minutes: 40
+    name: Editable anchor (3.14, Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
     - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -122,7 +122,7 @@ jobs:
 
   no_chardet:
     name: "No Character Detection"
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: true
@@ -161,7 +161,7 @@ jobs:
 
   urllib3:
     name: 'urllib3 1.x'
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: true

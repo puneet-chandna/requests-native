@@ -9,6 +9,7 @@ import inspect
 import pickle
 import random
 import socket
+import sys
 import threading
 import weakref
 import zlib
@@ -1039,6 +1040,7 @@ def test_live_native_raw_mutations_match_frozen_oracle(mode):
         """
 import functools
 import gzip
+import io
 import os
 import threading
 from contextlib import contextmanager
@@ -1152,7 +1154,14 @@ with loopback((200, headers, body)) as (_, url):
                 try:
                     raw.__enter__()
                 except ValueError as error:
-                    assert error.args == ("I/O operation on closed file.",)
+                    closed = io.IOBase()
+                    closed.close()
+                    try:
+                        closed.__enter__()
+                    except ValueError as expected:
+                        assert error.args == expected.args
+                    else:
+                        raise AssertionError("closed file entered")
                 else:
                     raise AssertionError("closed raw entered")
                 result = "closed"
@@ -1251,8 +1260,26 @@ with loopback((200, headers, body)) as (_, url):
     assert oracle.stderr == rewrite.stderr == ""
 
 
+# PyPy cannot see a reference held inside a native object, so it never breaks a
+# cycle through one. Only a caller that stores the native stream or decoder back
+# on its own response builds such a cycle.
+_PYPY_NATIVE_CYCLE = pytest.mark.xfail(
+    sys.implementation.name == "pypy",
+    reason="PyPy does not collect cycles through native object fields",
+    strict=True,
+)
+
+
 @pytest.mark.parametrize(
-    "mode", ["partial", "raw_stream", "stream_argument", "content", "lines", "decoder"]
+    "mode",
+    [
+        "partial",
+        pytest.param("raw_stream", marks=_PYPY_NATIVE_CYCLE),
+        pytest.param("stream_argument", marks=_PYPY_NATIVE_CYCLE),
+        "content",
+        "lines",
+        pytest.param("decoder", marks=_PYPY_NATIVE_CYCLE),
+    ],
 )
 @pytest.mark.parametrize("foreign", [False, True])
 def test_native_raw_mutation_cycles_are_collectible_on_any_thread(mode, foreign):
@@ -1918,6 +1945,7 @@ def test_urllib3_126_stream_returns_whole_decoder_chunks_and_flushes_at_eof():
 
 
 @pytest.mark.parametrize("target", ["proxy_manager_for", "proxy_from_url"])
+@pytest.mark.usefixtures("strict_admission")
 def test_adapter_callable_code_mutation_falls_back_before_proxy_cache_or_socket(
     monkeypatch, target
 ):
@@ -2028,6 +2056,7 @@ def test_pypy_abc_registry_replacement_falls_back(monkeypatch):
     "mutation",
     ["pools_getitem", "key_partial_keywords", "pool_init"],
 )
+@pytest.mark.usefixtures("strict_admission")
 def test_main_manager_behavior_mutations_fall_back_then_restore(monkeypatch, mutation):
     marker = object()
     adapter = HTTPAdapter()
@@ -2045,6 +2074,7 @@ def test_main_manager_behavior_mutations_fall_back_then_restore(monkeypatch, mut
         assert server.requests == 1
 
 
+@pytest.mark.usefixtures("strict_admission")
 def test_inherited_pool_base_behavior_mutation_falls_back_then_restores(monkeypatch):
     import urllib3.connectionpool
 
@@ -2279,6 +2309,7 @@ def test_nested_proxy_manager_mutations_fall_back_then_restore(monkeypatch):
         assert server.requests == 2
 
 
+@pytest.mark.usefixtures("strict_admission")
 def test_proxy_manager_class_behavior_is_frozen_before_visible_creation(monkeypatch):
     import urllib3.poolmanager
 
@@ -2314,6 +2345,7 @@ def test_proxy_manager_class_behavior_is_frozen_before_visible_creation(monkeypa
         assert server.requests == 1
 
 
+@pytest.mark.usefixtures("strict_admission")
 def test_socks_manager_class_behavior_is_frozen_before_visible_creation(monkeypatch):
     socks_manager = adapters.SOCKSProxyManager
     if not isinstance(socks_manager, type):

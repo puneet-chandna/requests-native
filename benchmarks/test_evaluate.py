@@ -222,6 +222,7 @@ class EvaluationTests(unittest.TestCase):
                 options = ["--scope", "core"] if scope == "core" else []
                 with (
                     mock.patch.object(evaluate, "ROOT", root),
+                    mock.patch.object(evaluate.sys, "prefix", str(root / "venv")),
                     mock.patch.object(evaluate.run, "ORACLE_ROOT", root / "oracle"),
                     mock.patch.object(
                         evaluate, "evaluator_commit", return_value=driver_sha

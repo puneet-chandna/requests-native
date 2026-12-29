@@ -1,0 +1,109 @@
+name: Publish Rust core release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: "Exact clean main commit qualified for this release"
+        type: string
+        required: true
+      archive_sha256:
+        description: "Reviewed SHA256 of the crate packaged from that commit"
+        type: string
+        required: true
+      publish:
+        description: "Upload after protected crates-io owner approval"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_SHA: ${{ inputs.source_sha }}
+  ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+  RUSTUP_TOOLCHAIN: "1.98.1"
+  CARGO_TARGET_DIR: target/crate-release-target
+
+concurrency:
+  group: immutable-stable-core-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/requests-native
+    steps:
+      - name: Require exact main source and protected owner review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$GITHUB_REPOSITORY" == puneet-chandna/requests-native ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+          [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh api "/repos/$GITHUB_REPOSITORY/commits/main" | jq -e --arg sha "$SOURCE_SHA" '.sha == $sha'
+          gh api "/repos/$GITHUB_REPOSITORY/environments/crates-io" | jq -e '
+            any(.protection_rules[]; .type == "required_reviewers" and
+              any(.reviewers[]; .type == "User" and .reviewer.id == 121252460)) and
+            .deployment_branch_policy.protected_branches == false and
+            .deployment_branch_policy.custom_branch_policies == true'
+          gh api "/repos/$GITHUB_REPOSITORY/environments/crates-io/deployment-branch-policies" | jq -e '
+            .branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch"'
+      - name: Check out the exact approved source
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - name: Package the reviewed bytes and test the extracted archive
+        shell: bash
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]]
+          [[ -z "$(git status --porcelain --untracked-files=no)" ]]
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$SOURCE_SHA")
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "requests-native") | .version')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          crate="requests-native-$version.crate"
+          cargo package -p requests-native --locked --no-verify
+          mkdir "$RUNNER_TEMP/qualified-core" "$RUNNER_TEMP/extracted-core"
+          cp "$CARGO_TARGET_DIR/package/$crate" "$RUNNER_TEMP/qualified-core/"
+          printf '%s  %s\n' "$ARCHIVE_SHA256" "$RUNNER_TEMP/qualified-core/$crate" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/qualified-core/$crate" -C "$RUNNER_TEMP/extracted-core"
+          cargo test --locked --manifest-path "$RUNNER_TEMP/extracted-core/requests-native-$version/Cargo.toml"
+          printf 'VERSION=%s\nCRATE=%s\n' "$version" "$crate" >> "$GITHUB_ENV"
+          printf 'Source: `%s`\n\nQualified %s archive SHA256: `%s`\n' \
+            "$SOURCE_SHA" "$version" "$ARCHIVE_SHA256" >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain the exact archive
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: qualified-core
+          path: ${{ runner.temp }}/qualified-core/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish the qualified crate
+        if: ${{ inputs.publish }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_API_TOKEN }}
+        run: | # zizmor: ignore[use-trusted-publishing] Owner-approved existing token is restricted to protected crates-io publication of exact qualified bytes.
+          test -n "$CARGO_REGISTRY_TOKEN"
+          export SOURCE_DATE_EPOCH=$(git show -s --format=%ct "$SOURCE_SHA")
+          cargo publish -p requests-native --locked --no-verify
+          cmp "$RUNNER_TEMP/qualified-core/$CRATE" "$CARGO_TARGET_DIR/package/tmp-crate/$CRATE"
+      - name: Verify the public registry checksum
+        if: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --max-time 60 \
+            -H "User-Agent: requests-native-release (github.com/puneet-chandna/requests-native)" \
+            "https://crates.io/api/v1/crates/requests-native/$VERSION" | \
+            jq -e --arg digest "$ARCHIVE_SHA256" '.version.checksum == $digest'

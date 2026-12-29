@@ -52,7 +52,7 @@ jobs:
       contents: read  # for actions/checkout to fetch code
       security-events: write  # for github/codeql-action/autobuild to send a status report
     name: Analyze
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false

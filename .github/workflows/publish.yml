@@ -37,7 +37,7 @@ jobs:
   sdist:
     if: ${{ inputs.artifact_run_id == '' }}
     name: Build sdist
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -68,6 +68,8 @@ jobs:
             "pytest-httpbin==2.1.0" \
             "httpbin~=0.10.0" \
             "trustme" \
+            "cryptography<51" \
+            "urllib3==2.8.0" \
             "PySocks>=1.5.6,!=1.5.7"
       - name: Check out frozen Python oracle
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -94,7 +96,7 @@ jobs:
     name: Validate release artifact manifest
     needs: [sdist, wheels]
     if: ${{ !cancelled() && (inputs.artifact_run_id != '' || (needs.sdist.result == 'success' && needs.wheels.result == 'success')) }}
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -176,7 +178,7 @@ jobs:
   publication-gates:
     if: ${{ inputs.publish_pypi || inputs.publish_crates }}
     needs: manifest
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       actions: read
@@ -263,7 +265,7 @@ jobs:
   pypi:
     if: ${{ inputs.publish_pypi }}
     needs: [manifest, publication-gates]
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: pypi
@@ -292,14 +294,14 @@ jobs:
           mkdir packages
           cp dist/*.whl dist/*.tar.gz packages/
       - name: Publish qualified archives to PyPI
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: packages/
 
   crates:
     if: ${{ inputs.publish_crates }}
     needs: [manifest, publication-gates]
-    runs-on: namespace-profile-puneet-chandna
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
       name: crates-io

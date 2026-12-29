@@ -72,8 +72,8 @@ Rust-backed Python, and native Rust async/blocking surfaces. Its bounded default
 result is in `benchmarks/results/20260913-local-default.json`, with the earlier
 September 2 result retained; measurements have
 no numeric acceptance gate and do not change compatibility behavior. The new
-[paired release evaluator](benchmarks/README.md) runs locally and on Namespace
-CI with correctness checks, warm-up, repeated base/candidate pairs, an initial
+[paired release evaluator](benchmarks/README.md) runs locally and in GitHub
+Actions with correctness checks, warm-up, repeated base/candidate pairs, an initial
 20% performance budget and unchanged-oracle controls. Regressions and
 inconclusive evidence fail release qualification. Paths in
 the public record use portable repository/oracle placeholders while preserving
@@ -394,7 +394,26 @@ The unmodified built-in `send()` may use Rust only if:
 4. retry, timeout, proxy, TLS, and certificate values convert without
    narrowing behavior.
 
-Otherwise dispatch through the Python compatibility implementation. Direct
+Otherwise dispatch through the Python compatibility implementation.
+
+Admission runs in one of two modes:
+
+- **Default.** Each request compares the identity of everything the native path
+  depends on with what was recorded at registration: adapter methods, module
+  and exception globals, URL helpers and sequences, the attributes of every
+  involved class (pool managers, pools, connections, `Retry` and their bases),
+  and the entries of the live pool manager and retry objects. Replacing,
+  adding, removing or shadowing any of them selects the Python path.
+- **Strict.** Setting `REQUESTS_NATIVE_STRICT_ADMISSION` to `1`, `true`, `yes`
+  or `on` (or the private `_set_strict_admission_trial` switch) also proves
+  that no recorded function or descriptor was mutated in place: `__code__`,
+  defaults, closure cells, attributes and annotations. It repeats the walk at
+  the start of admission. Tests of that contract request it through the
+  `strict_admission` fixture.
+
+In-place mutation of an existing function or descriptor is therefore the one
+kind of customization the default mode does not detect. Both modes keep the same
+manager, pool, retry, timeout, TLS, proxy, cookie and response behavior. Direct
 calls to public adapter methods continue to use the visible urllib3 objects.
 Pickling omits Rust shadow state and recreates it lazily. `close()` clears both
 visible and Rust pool generations but does not make the adapter permanently
@@ -1040,6 +1059,12 @@ it cannot import `src/requests` accidentally.
 Do not claim free-threaded support based on a normal CPython wheel. Do not
 claim PyPy support based on CPython ABI builds.
 
+PyPy never frees an instance of a native class that carries its own `__dict__`,
+so there `NativeAdapterRaw` is instantiated through a Python subclass. PyPy also
+cannot collect a cycle through a reference held inside a native object. Storing
+a response's native stream or decoder back on that response leaks it on PyPy;
+three cycle tests are strict expected failures there.
+
 Free-threaded wheel qualification runs 13 of the 14 import tests. It retains
 the I04 rewrite-comparison exclusion for warning/logging observations; that
 case is not qualified by this gate. The current PyO3 0.29 `#[pymodule]`
@@ -1053,7 +1078,7 @@ separate. The existing `v1.0.0-beta` archives and manifest retain their original
 `1.0.0b1` / `1.0.0-beta.1` identity:
 
 - the stable candidate Python distribution and Cargo package are
-  `requests-native` version `1.0.1`, the Python import stays
+  `requests-native` version `1.1.0`, the Python import stays
   `requests`, and `requests.__version__` stays `2.34.2` solely as the strict
   Requests compatibility baseline;
 - Python requirement, language/platform classifiers, dependencies, and the

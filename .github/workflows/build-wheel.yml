@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   wheel:
-    runs-on: ${{ startsWith(inputs.os, 'ubuntu-') && 'namespace-profile-puneet-chandna' || inputs.os }}
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
@@ -64,6 +64,8 @@ jobs:
             "pytest-httpbin==2.1.0" \
             "httpbin~=0.10.0" \
             "trustme" \
+            "cryptography<51" \
+            "urllib3==2.8.0" \
             "PySocks>=1.5.6,!=1.5.7"
       - name: Check out frozen Python oracle
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0

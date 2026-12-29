@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io::{self, Read};
@@ -44,6 +45,14 @@ impl BlockingRuntimeDriver {
         self.inner.process_id
     }
 
+    /// The next reactor in rotation, for new work or for a new client's
+    /// connection tasks.
+    fn next_reactor(&self) -> &Handle {
+        let reactors = &self.inner.reactors;
+        let next = self.inner.next_reactor.fetch_add(1, Ordering::Relaxed);
+        reactors[next % reactors.len()].handle()
+    }
+
     pub fn generation(&self) -> u64 {
         self.inner.generation
     }
@@ -64,17 +73,39 @@ impl BlockingRuntimeDriver {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        self.submit_for_process(future, std::process::id())
+        self.submit_with_notify(future, || {})
     }
 
-    fn submit_for_process<F>(
+    /// Submit a future and run `notify` once its output has been sent to the
+    /// submission channel.
+    ///
+    /// A caller that waits on its own wake signal can use this to be woken
+    /// exactly when the result becomes available instead of polling
+    /// [`BlockingSubmission::try_wait`].
+    #[doc(hidden)]
+    pub fn submit_with_notify<F, N>(
         &self,
         future: F,
+        notify: N,
+    ) -> Result<BlockingSubmission<F::Output>, BlockingDriverError>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+        N: Fn() + Send + 'static,
+    {
+        self.submit_for_process(future, notify, std::process::id())
+    }
+
+    fn submit_for_process<F, N>(
+        &self,
+        future: F,
+        notify: N,
         current_process_id: u32,
     ) -> Result<BlockingSubmission<F::Output>, BlockingDriverError>
     where
         F: Future + Send + 'static,
         F::Output: Send + 'static,
+        N: Fn() + Send + 'static,
     {
         if current_process_id != self.process_id() {
             return Err(BlockingDriverError::StaleProcess {
@@ -90,12 +121,14 @@ impl BlockingRuntimeDriver {
         OUTSTANDING_SUBMISSIONS.fetch_add(1, Ordering::AcqRel);
         let outstanding = OutstandingSubmission;
         let task = self
-            .inner
-            .handle
+            .next_reactor()
             .spawn(ACTIVE_SUBMISSION_ID.scope(id, async move {
                 let _outstanding = outstanding;
                 let output = future.await;
                 let _ = sender.send(output);
+                // Notify strictly after the channel send so a woken waiter can
+                // observe the buffered result.
+                notify();
             }));
         Ok(BlockingSubmission {
             id,
@@ -346,23 +379,65 @@ impl<T> Drop for BlockingSubmission<T> {
 struct DriverInner {
     process_id: u32,
     generation: u64,
-    handle: Handle,
-    _runtime: RuntimeOwner,
+    reactors: Vec<Reactor>,
+    next_reactor: AtomicUsize,
 }
 
-struct RuntimeOwner {
+/// One runtime with a single worker thread.
+///
+/// A single worker keeps a request's I/O, its wakeups and its completion on one
+/// thread, which removes the cross-worker handoffs of a shared pool. It is a
+/// multi-thread runtime rather than a current-thread one because submitted work
+/// may itself make a blocking call: `block_in_place` then hands the reactor to a
+/// replacement worker, where a current-thread runtime would deadlock on work
+/// scheduled behind the blocked call.
+struct Reactor {
     runtime: Option<Runtime>,
     process_id: u32,
 }
 
-impl Drop for RuntimeOwner {
+impl Reactor {
+    fn start(process_id: u32) -> io::Result<Self> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_io()
+            .enable_time()
+            .thread_name("requests-runtime")
+            .build()?;
+        Ok(Self {
+            runtime: Some(runtime),
+            process_id,
+        })
+    }
+
+    fn handle(&self) -> &Handle {
+        self.runtime
+            .as_ref()
+            .expect("reactor runtime exists until drop")
+            .handle()
+    }
+}
+
+impl Drop for Reactor {
     fn drop(&mut self) {
         if std::process::id() != self.process_id
             && let Some(runtime) = self.runtime.take()
         {
+            // A forked child inherits the value but not its worker thread.
             mem::forget(runtime);
         }
     }
+}
+
+/// How many reactor threads serve blocking submissions in one process.
+///
+/// Each reactor is fully asynchronous, so one thread already serves many
+/// in-flight requests; a small fixed number keeps protocol work parallel
+/// without paying a thread per caller.
+fn reactor_thread_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, |parallelism| parallelism.get().min(4))
+        .max(2)
 }
 
 struct DriverRegistry {
@@ -411,21 +486,16 @@ impl DriverRegistry {
         }
         ensure_submission_process(process_id);
 
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_io()
-            .enable_time()
-            .thread_name("requests-runtime")
-            .build()?;
+        let reactors = (0..reactor_thread_count())
+            .map(|_| Reactor::start(process_id))
+            .collect::<io::Result<Vec<_>>>()?;
         let generation = (u64::from(process_id) << 32)
             | ((self.next_generation.fetch_add(1, Ordering::Relaxed) + 1) & u64::from(u32::MAX));
         let driver = Arc::new(DriverInner {
             process_id,
             generation,
-            handle: runtime.handle().clone(),
-            _runtime: RuntimeOwner {
-                runtime: Some(runtime),
-                process_id,
-            },
+            reactors,
+            next_reactor: AtomicUsize::new(0),
         });
         *current = Some(Arc::clone(&driver));
         Ok(BlockingRuntimeDriver { inner: driver })
@@ -561,8 +631,11 @@ impl ClientBuilder {
     }
 
     pub fn build(self) -> RequestResult<Client> {
-        let inner = self.inner.build()?;
         let driver = BlockingRuntimeDriver::process_local().map_err(Error::blocking)?;
+        let inner = self
+            .inner
+            .task_owner(driver.next_reactor().clone())
+            .build()?;
         Ok(Client { inner, driver })
     }
 }
@@ -723,6 +796,7 @@ impl Read for ResponseBody {
                     frame => break frame,
                 }
             };
+            body.release_timers();
             Ok((body, frame))
         });
         let (mut body, frame) = match polled {
@@ -954,8 +1028,99 @@ where
     T: Send + 'static,
     F: Future<Output = RequestResult<T>> + Send + 'static,
 {
-    let submission = driver.submit(future).map_err(Error::blocking)?;
-    submission.wait().map_err(Error::blocking)?
+    submit_and_wait_for_process(driver, future, std::process::id())
+}
+
+fn submit_and_wait_for_process<T, F>(
+    driver: &BlockingRuntimeDriver,
+    future: F,
+    current_process_id: u32,
+) -> RequestResult<T>
+where
+    T: Send + 'static,
+    F: Future<Output = RequestResult<T>> + Send + 'static,
+{
+    // A driver inherited through a fork has no live reactor to establish or run
+    // connections, so its submission reports the stale process instead.
+    let inline = if driver.process_id() == current_process_id {
+        InlineDriver::run(future)
+    } else {
+        Err(future)
+    };
+    match inline {
+        // The caller's own thread drove the request: no task to spawn, no
+        // channel and no wake for a submitted block of work.
+        Ok(result) => result,
+        Err(future) => {
+            let submission = driver
+                .submit_for_process(future, || {}, current_process_id)
+                .map_err(Error::blocking)?;
+            submission.wait().map_err(Error::blocking)?
+        }
+    }
+}
+
+/// Caller-thread runtime for blocking calls.
+///
+/// A current-thread runtime owns no worker threads: its driver is pumped by the
+/// thread that calls `block_on`, so the request future, its readiness and its
+/// completion stay on the caller. Connection tasks are still owned by the
+/// driver's reactors, which is what keeps pooled connections usable from any
+/// thread.
+struct InlineDriver;
+
+#[derive(Default)]
+struct InlineDriverState {
+    process_id: u32,
+    runtime: Option<Runtime>,
+}
+
+thread_local! {
+    static INLINE_DRIVER: RefCell<InlineDriverState> = RefCell::default();
+}
+
+impl InlineDriver {
+    /// Run `future` on this thread, handing it back when the inline driver
+    /// cannot be used.
+    fn run<T, F>(future: F) -> Result<RequestResult<T>, F>
+    where
+        F: Future<Output = RequestResult<T>>,
+    {
+        if Handle::try_current().is_ok() {
+            // Blocking from inside a runtime must not drive another one.
+            return Err(future);
+        }
+        let mut future = Some(future);
+        let outcome = INLINE_DRIVER.try_with(|cell| {
+            // The borrow lasts for the whole call and marks this thread as
+            // driving, including while a panic unwinds out of the future.
+            let mut state = cell.try_borrow_mut().ok()?;
+            let process_id = std::process::id();
+            if state.process_id != process_id {
+                // A forked child must not share the parent's I/O driver.
+                state.runtime = None;
+                state.process_id = process_id;
+            }
+            if state.runtime.is_none() {
+                state.runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .ok();
+            }
+            let runtime = state.runtime.as_ref()?;
+            ensure_submission_process(process_id);
+            // Keep the outstanding-work accounting truthful on every exit.
+            OUTSTANDING_SUBMISSIONS.fetch_add(1, Ordering::AcqRel);
+            let _outstanding = OutstandingSubmission;
+            Some(runtime.block_on(future.take()?))
+        });
+        // Without a result the future was never taken: the thread is shutting
+        // down, already driving, or could not build a runtime.
+        outcome
+            .ok()
+            .flatten()
+            .ok_or_else(|| future.expect("inline future was not taken"))
+    }
 }
 
 fn copy_frame(buffer: &mut [u8], frame: Bytes, remainder: &mut Option<Bytes>) -> usize {
@@ -980,7 +1145,7 @@ mod tests {
 
     use super::{
         BlockingDriverError, BlockingRuntimeDriver, BlockingSubmission, BlockingTaskError,
-        DriverRegistry,
+        DriverRegistry, submit_and_wait_for_process,
     };
 
     #[derive(Debug, Eq, PartialEq)]
@@ -1261,12 +1426,26 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_inherited_through_a_fork_reports_the_stale_process() {
+        let driver = BlockingRuntimeDriver::process_local().unwrap();
+
+        let result = submit_and_wait_for_process(
+            &driver,
+            async { Ok(()) },
+            driver.process_id().wrapping_add(1),
+        );
+
+        let error = result.expect_err("a stale driver must not run the request");
+        assert!(error.to_string().contains("belongs to process"), "{error}");
+    }
+
+    #[test]
     fn stale_driver_refuses_to_submit_to_an_inherited_runtime() {
         let registry = DriverRegistry::default();
         let parent_pid = std::process::id();
         let parent = registry.driver_for(parent_pid).unwrap();
 
-        let result = parent.submit_for_process(async {}, parent_pid.wrapping_add(1));
+        let result = parent.submit_for_process(async {}, || {}, parent_pid.wrapping_add(1));
 
         assert!(matches!(
             result,

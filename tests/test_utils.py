@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from requests import compat
-from requests._internal_utils import unicode_is_ascii
+from requests._internal_utils import unicode_is_ascii, urlparse_cached
 from requests.cookies import RequestsCookieJar
 from requests.structures import CaseInsensitiveDict
 from requests.utils import (
@@ -1011,3 +1011,49 @@ def test_should_bypass_proxies_win_registry_ProxyOverride_value(monkeypatch):
     monkeypatch.setattr(winreg, "OpenKey", OpenKey)
     monkeypatch.setattr(winreg, "QueryValueEx", QueryValueEx)
     assert should_bypass_proxies("http://example.com/", None) is False
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows resolves proxies differently")
+def test_environ_proxies_follow_every_environment_change(monkeypatch):
+    """A reused scan must never outlive the environment it was taken from."""
+    url = "http://example.test/"
+    for name in list(os.environ):
+        if name.lower().endswith("_proxy"):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr("requests.utils.getproxies", compat.getproxies_environment)
+    monkeypatch.setenv("REQUESTS_PLACEHOLDER", "1")
+    assert get_environ_proxies(url) == {}
+
+    # Same number of variables, different contents.
+    monkeypatch.delenv("REQUESTS_PLACEHOLDER")
+    monkeypatch.setenv("http_proxy", "http://one.test:1")
+    assert get_environ_proxies(url) == {"http": "http://one.test:1"}
+
+    monkeypatch.setenv("http_proxy", "http://two.test:2")
+    assert get_environ_proxies(url) == {"http": "http://two.test:2"}
+
+    monkeypatch.setenv("no_proxy", "example.test")
+    assert get_environ_proxies(url) == {}
+
+    monkeypatch.delenv("no_proxy")
+    get_environ_proxies(url)["http"] = "caller mutation"
+    assert get_environ_proxies(url) == {"http": "http://two.test:2"}
+
+    # An environment without the standard backing dictionary is still read.
+    monkeypatch.setattr(os, "environ", {"http_proxy": "http://three.test:3"})
+    assert get_environ_proxies(url) == {"http": "http://three.test:3"}
+
+
+def test_urlparse_cached_matches_urlparse():
+    class Url(str):
+        pass
+
+    for url in [
+        "http://a.test/x;p?q#f",
+        "http://a.test/x;p?q#f",
+        "http://b.test/",
+        b"http://b.test/",
+        Url("http://a.test/"),
+        None,
+    ]:
+        assert urlparse_cached(url) == compat.urlparse(url)

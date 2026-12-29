@@ -17,21 +17,21 @@ Requests Native, Python की परिचित <code>requests</code> API क�
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1">1.0.1 रिलीज़</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0">1.1.0 रिलीज़</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
 <a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">इंस्टॉलेशन</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">समस्याएँ</a>
 
 </p>
 
-## Rust: स्थिर संस्करण 1.0.1
+## Rust: स्थिर संस्करण 1.1.0
 
-यह दस्तावेज़ों और संस्करण मेटाडेटा का अपडेट है; कार्यान्वयन 1.0.0 से नहीं बदला है।
+यह रिलीज़ blocking और Python रास्तों में प्रति अनुरोध लागत घटाती है। सार्वजनिक API नहीं बदला है।
 
 **Rust 1.98.1 या उससे नया संस्करण** इस्तेमाल करें और यह जोड़ें:
 
 ```toml
 [dependencies]
-requests-native = "1.0.1"
+requests-native = "1.1.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -67,11 +67,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 कनेक्शन पूल का दोबारा इस्तेमाल करने के लिए उसी क्लाइंट का दोबारा इस्तेमाल करें।
 
-## Python: 1.0.1 का बेहतर सोर्स कोड इंस्टॉल करें
+## Python: 1.1.0 का बेहतर सोर्स कोड इंस्टॉल करें
 
 अगले कुछ दिनों में PyPI पर प्रकाशन की योजना है; प्रकाशन की तैयारी
 पूरी की जा रही है। Python वितरण **अभी PyPI पर प्रकाशित नहीं हुआ है**;
-फ़िलहाल `v1.0.1` का बेहतर सोर्स कोड इस्तेमाल करें। इस रिलीज़ में Python के स्थिर wheels शामिल नहीं हैं।
+फ़िलहाल `v1.1.0` का बेहतर सोर्स कोड इस्तेमाल करें। इस रिलीज़ में Python के स्थिर wheels शामिल नहीं हैं।
 
 आपको **CPython 3.10+**, Git, रिपॉज़िटरी में तय किया गया **Rust 1.98.1** टूलचेन
 और एक नेटिव C/C++ कंपाइलर (Windows पर MSVC Build Tools) चाहिए।
@@ -97,7 +97,7 @@ source .venv/bin/activate
 टैग वाला सोर्स कोड इंस्टॉल करें:
 
 ```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.0.1"
+python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.0"
 ```
 
 परिचित API इस्तेमाल करें:
@@ -111,7 +111,7 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-वितरण `requests-native` **1.0.1** है; `import requests` और
+वितरण `requests-native` **1.1.0** है; `import requests` और
 `requests.__version__ == "2.34.2"`, Requests के साथ संगतता की पहचान बनाए रखते हैं।
 
 **मूल `requests` पैकेज से अलग एनवायरनमेंट इस्तेमाल करें।** दोनों वितरण
@@ -123,7 +123,7 @@ Windows की मौजूदा जाँचें बिना किसी T
 ## प्रदर्शन
 
 प्रकाशित 1.0.0 Rust कोर को स्थानीय लूपबैक तुलना में पाँच जोड़ी मापों से जाँचा गया, जिसमें हर नेटिव क्लाइंट के लिए 16 समान कार्यभार थे।
-संस्करण [1.0.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.1) का रनटाइम कार्यान्वयन वही है।
+संस्करण [1.1.0](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.0) में रनटाइम कार्यान्वयन बदला है; ये आँकड़े 1.0.0 के हैं, नई माप के नहीं।
 
 | नेटिव क्लाइंट | मूल Requests के मुकाबले थ्रूपुट का माध्यिका अनुपात | मूल Requests के मुकाबले थ्रूपुट का अधिकतम मापा गया अनुपात | अधिकतम मापा गया थ्रूपुट (अनुरोध/सेकंड) | बीटा के मुकाबले थ्रूपुट का माध्यिका अनुपात |
 | --- | --- | --- | --- | --- |
@@ -133,6 +133,7 @@ Windows की मौजूदा जाँचें बिना किसी T
 माध्यिका अनुपात पाँच जोड़ी मापों में हर कार्यभार के लिए निकाले गए 16 माध्यिका अनुपातों की माध्यिका हैं।
 अधिकतम मान रिपोर्टों में किसी एक माप के सबसे ऊँचे मान हैं, सामान्य प्रदर्शन नहीं; अधिकतम अनुपात और अधिकतम अनुरोध/सेकंड अलग-अलग मापों से मिल सकते हैं।
 लाभ कार्यभार के अनुसार बदलते हैं; ऑरेकल नियंत्रणों की अस्थिरता के कारण सांख्यिकीय अनिश्चितता बनी हुई है।
+ये आँकड़े नेटिव Rust क्लाइंट के हैं। Python से कॉल करने पर 1.1.0 अब भी मूल Requests से धीमा है: एक स्थानीय रन में लगभग आधा थ्रूपुट।
 [पद्धति](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) और [सटीक सोर्स कोड से जुड़े प्रमाण](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md) देखें।
 
 ## संगतता और विकास

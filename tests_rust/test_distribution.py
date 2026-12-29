@@ -45,7 +45,7 @@ PYTHONS = [
 SYSTEMS = ["ubuntu-22.04", "macos-latest", "windows-latest"]
 FROZEN_ORACLE_COMMIT = "69f84847045bef7a849cc994a26fe7ba8a169e95"
 PYTHON_DISTRIBUTION = "requests-native"
-PYTHON_DISTRIBUTION_VERSION = "1.0.1"
+PYTHON_DISTRIBUTION_VERSION = "1.1.0"
 ARTIFACT_STEM = f"requests_native-{PYTHON_DISTRIBUTION_VERSION}"
 COMPATIBILITY_VERSION = "2.34.2"
 BACKEND_NAME = "requests-native"
@@ -296,7 +296,7 @@ if os.environ["REQUESTS_EDITABLE"] == "1":
 else:
     assert not extension_source.is_relative_to(checkout), extension_source
 distribution = metadata.distribution("requests-native")
-assert distribution.version == "1.0.1"
+assert distribution.version == "1.1.0"
 assert distribution.version != requests.__version__
 assert requests.__all__ == (
     "ConnectionError", "ConnectTimeout", "HTTPError", "JSONDecodeError",
@@ -436,7 +436,7 @@ def test_project_metadata_declares_license_files_dependencies_and_extras() -> No
 
     workspace = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]
     assert workspace["authors"] == ["Puneet Chandna"]
-    assert workspace["version"] == "1.0.1"
+    assert workspace["version"] == "1.1.0"
     assert workspace["homepage"] == "https://github.com/puneet-chandna/requests-native"
     assert workspace["repository"] == workspace["homepage"]
     for crate, expected_name in (
@@ -617,9 +617,9 @@ def test_notice_closes_curated_and_runtime_attribution_requirements() -> None:
     ].split("----- END brotli-decompressor 5.0.3 -----", 1)[0]
     assert "src/context.rs" in brotli_section
     assert "Permission is hereby granted, free of charge" in brotli_section
-    zstd_section = rendered.split("----- BEGIN zstd-sys 2.1.0+zstd.1.5.7 -----", 1)[
+    zstd_section = rendered.split("----- BEGIN zstd-sys 2.1.2+zstd.1.5.7 -----", 1)[
         1
-    ].split("----- END zstd-sys 2.1.0+zstd.1.5.7 -----", 1)[0]
+    ].split("----- END zstd-sys 2.1.2+zstd.1.5.7 -----", 1)[0]
     assert "LICENSE.BSD-3-Clause" in zstd_section
     assert "zstd/LICENSE" in zstd_section
     assert "--- zstd/COPYING" not in zstd_section
@@ -806,11 +806,11 @@ def test_release_sbom_cargo_lock_fallback_matches_tomllib(
         fallback[
             (
                 "serde",
-                "1.0.229",
+                "1.0.230",
                 "registry+https://github.com/rust-lang/crates.io-index",
             )
         ]
-        == "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+        == "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
     )
 
 
@@ -1162,9 +1162,7 @@ def test_wheel_workflow_builds_and_smokes_the_complete_supported_matrix() -> Non
     assert "concurrency" not in helper
     assert set(helper["jobs"]) == {"wheel"}
     job = helper["jobs"]["wheel"]
-    assert job["runs-on"] == (
-        "${{ startsWith(inputs.os, 'ubuntu-') && 'namespace-profile-puneet-chandna' || inputs.os }}"
-    )
+    assert job["runs-on"] == "${{ inputs.os }}"
     assert "strategy" not in job
     ordered_names = [step.get("name") for step in job["steps"]]
     steps = {step.get("name"): step for step in job["steps"]}
@@ -1291,7 +1289,7 @@ def test_non_release_workflows_cancel_stale_runs_and_limit_safe_triggers() -> No
     tests = load_workflow("run-tests.yml")
     test_triggers = tests.get("on", tests.get(True))
     build = tests["jobs"]["build"]
-    assert build["runs-on"] == "namespace-profile-puneet-chandna"
+    assert build["runs-on"] == "ubuntu-24.04"
     assert "strategy" not in build
     assert tests["concurrency"]["cancel-in-progress"] is True
     assert set(tests["jobs"]) == {"build", "no_chardet", "urllib3"}
@@ -1997,7 +1995,7 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
         "actions/runs/$SOURCE_RUN/artifacts?per_page=100"
         in manifest_by_name["Fetch GitHub artifact metadata"]["run"]
     )
-    assert manifest["runs-on"] == "namespace-profile-puneet-chandna"
+    assert manifest["runs-on"] == "ubuntu-24.04"
     assert manifest["steps"][-2]["name"] == "Verify complete release set"
     release_upload = manifest["steps"][-1]
     assert release_upload["name"] == "Upload complete release set"
@@ -2078,7 +2076,7 @@ def test_publish_workflow_requires_explicit_protected_publication() -> None:
     assert jobs["crates"]["permissions"] == {"contents": "read"}
     assert (
         jobs["pypi"]["steps"][-1]["uses"]
-        == "pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33"
+        == "pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086"
     )
     assert jobs["pypi"]["steps"][-1]["with"] == {"packages-dir": "packages/"}
     assert "--verify-release-set" in jobs["pypi"]["steps"][-2]["run"]
@@ -2543,7 +2541,7 @@ def test_core_publication_separates_source_driver_and_protected_token() -> None:
     assert jobs["publish"]["needs"] == "qualify"
     assert jobs["publish"]["environment"]["name"] == "crates-io"
     for job in jobs.values():
-        assert job["runs-on"] == "namespace-profile-puneet-chandna"
+        assert job["runs-on"] == "ubuntu-24.04"
         steps = job["steps"]
         installs = [
             index
@@ -2588,6 +2586,7 @@ def test_publication_performance_gate_rejects_a_different_baseline(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence = tmp_path / "performance-evidence"
     evidence.mkdir()
     for side in ("base", "candidate"):
@@ -2610,6 +2609,14 @@ def test_publication_performance_gate_rejects_a_different_baseline(
     assert (
         "The first stable release must use the immutable beta baseline" in result.stderr
     )
+
+
+def pin_first_stable_version(manifest: Path) -> None:
+    """Give a trial checkout the version ``publish.yml`` is pinned to."""
+    current = load_toml(ROOT / "Cargo.toml")["workspace"]["package"]["version"]
+    text = manifest.read_text()
+    assert text.count(f'version = "{current}"') == 1
+    manifest.write_text(text.replace(f'version = "{current}"', 'version = "1.0.0"'))
 
 
 def test_release_performance_acceptance_preserves_evidence_and_fails_closed(
@@ -2688,6 +2695,7 @@ def _check_release_performance_acceptance(
         destination = tmp_path / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, destination)
+    pin_first_stable_version(tmp_path / "Cargo.toml")
     evidence.mkdir(parents=True)
     sha = "a" * 40
     pairs = [
