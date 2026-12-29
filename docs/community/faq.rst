@@ -35,14 +35,17 @@ Does every request use Rust?
 
 Pristine built-in ``Session`` and ``HTTPAdapter`` traffic uses the native Rust
 transport. Unsupported custom adapters, subclasses, monkeypatches, and dynamic
-extension behavior fall back before native I/O begins. See ``PORTING.md`` in
-the repository for the current evidence and boundary.
+extension behavior fall back before native I/O begins. Replacing
+``socket.socket``, ``socket.getaddrinfo`` or urllib3's ``create_connection`` is
+a known exception: it is not detected, so tools that block, redirect or record
+network access that way do not see native requests. See ``PORTING.md`` in the
+repository for the current evidence and boundary.
 
 Are all Requests integrations supported?
 ----------------------------------------
 
-Not every extension behavior is qualified. Current Windows checks passed
-without accepted TLS failures. Historical
+Not every extension behavior is qualified. Current Windows checks pass
+with no TLS failures. Historical
 `issue #1 <https://github.com/puneet-chandna/requests-native/issues/1>`_ remains
 open without a reproduced cause; those checks do not prove it fixed. Test
 integrations with your own workload. The `readiness record

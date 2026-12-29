@@ -64,7 +64,7 @@ compatibility versions intentionally identify different surfaces.
    requiring the distribution named ``requests`` can reinstall upstream
    Requests; ``requests-native`` does not satisfy that package requirement.
 
-Current Windows checks passed without accepted TLS failures. Historical
+Current Windows checks pass with no TLS failures. Historical
 `issue #1 <https://github.com/puneet-chandna/requests-native/issues/1>`_ remains
 open without a reproduced cause; those checks do not prove it fixed. Test
 integrations with your own workload and see the `readiness record

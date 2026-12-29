@@ -10,33 +10,32 @@
 </p>
 
 <p align="center">
-Requests Native lleva la conocida API de Python <code>requests</code> a un núcleo HTTP compartido escrito en Rust.
-Ese mismo núcleo también está disponible directamente como clientes nativos asíncronos y bloqueantes para Rust.
-Ambos clientes de Rust admiten grupos de conexiones, tiempos de espera configurables, ajustes de proxy y TLS
-y cuerpos de solicitud y respuesta en streaming.
+La API de Python <code>requests</code> sobre un motor HTTP en Rust, disponible también directamente como clientes de Rust asíncronos y bloqueantes.<br>
+Grupos de conexiones, tiempos de espera configurables, proxies, ajustes de TLS y cuerpos de solicitud y respuesta en streaming.
 </p>
 
 <p align="center">
 <a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">Versión 1.1.2</a> ·
+<a href="https://pypi.org/project/requests-native/">PyPI</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
-<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Instalación</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">Incidencias</a>
-
+<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">Instalación</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/issues">Incidencias</a>
 </p>
 
-## Rust: versión estable 1.1.2
+> **Novedades de 1.1.2:** primera versión en PyPI. Ejecuta el mismo código que [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1), que corrigió un fallo de seguridad provocado por respuestas anticipadas del servidor durante las subidas y aceleró las conexiones reutilizadas en Python y en el cliente bloqueante de Rust.
 
-Esta es la primera versión en PyPI. Ejecuta el mismo código que 1.1.1, que corrigió un fallo de seguridad en las subidas que el servidor responde antes de tiempo y aceleró las solicitudes bloqueantes y de Python con conexiones reutilizadas.
+## Rust
 
 Usa **Rust 1.98.1 o posterior** y añade:
 
 ```toml
 [dependencies]
 requests-native = "1.1.2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] } # solo para el cliente asíncrono
 ```
 
-El crate se llama `requests-native`; la biblioteca se importa como `requests_native`.
-El ejemplo asíncrono requiere Tokio. El cliente bloqueante está incluido de forma predeterminada.
+El crate se llama `requests-native`; impórtalo como `requests_native`.
+El cliente bloqueante está incluido de forma predeterminada.
 
 ### Asíncrono
 
@@ -65,38 +64,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Reutiliza un cliente para reutilizar su grupo de conexiones.
+Usa un mismo `Client` para todas las solicitudes y aprovecharás su grupo de conexiones.
 
-## Python: instala 1.1.2 desde PyPI
+## Python
 
-Crea un entorno nuevo con **Python 3.10 o posterior**:
+Requiere **Python 3.10 o posterior**. Instálalo en un entorno virtual nuevo:
 
 ```console
 python -m venv .venv
-```
-
-Actívalo en Linux/macOS:
-
-```console
 source .venv/bin/activate
-```
-
-O en Windows PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-Instala el paquete:
-
-```console
+# en Windows PowerShell, ejecuta esto en su lugar: .venv\Scripts\Activate.ps1
 python -m pip install requests-native
 ```
 
-Hay wheels listos para CPython 3.10 a 3.15 en Linux x86-64 (glibc 2.34 o posterior), Windows x86-64 y macOS con Apple silicon, y para PyPy 3.11 en Linux y macOS.
-En otros sistemas, pip compila el código fuente, para lo que se necesita [Rust 1.98.1](https://rustup.rs/) y un compilador de C/C++.
+Hay wheels precompilados para:
 
-Usa la API de siempre:
+- **CPython 3.10 a 3.15:** Linux x86-64 (glibc 2.34 o posterior), Windows x86-64 y macOS con Apple silicon
+- **PyPy 3.11:** Linux x86-64 (glibc 2.34 o posterior) y macOS con Apple silicon
+
+En otros sistemas, pip compila el código fuente, para lo que se necesita [Rust 1.98.1 o posterior](https://rustup.rs/) y un compilador de C/C++.
+
+Después, usa la API de `requests` que ya conoces:
 
 ```python
 import requests
@@ -107,36 +95,41 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-La distribución es `requests-native` **1.1.2**; `import requests` y
-`requests.__version__ == "2.34.2"` conservan la identidad de compatibilidad con Requests.
+El paquete instalado es `requests-native` **1.1.2**. `import requests` y
+`requests.__version__ == "2.34.2"` no cambian, por compatibilidad con Requests.
 
-**Usa un entorno separado del paquete `requests` original.** Ambas distribuciones
-ocupan las mismas rutas de importación; las dependencias del paquete llamado `requests`
-pueden reinstalar Requests original. Consulta los [detalles de instalación](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst).
+> [!IMPORTANT]
+> **Mantén este entorno separado del paquete `requests` original.** Ambos paquetes se instalan en la misma ruta de importación `requests`, así que una dependencia que requiera `requests` puede sobrescribir este paquete con Requests original. Consulta los [detalles de instalación](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst).
 
-Las comprobaciones actuales de Windows pasaron sin aceptar fallos de TLS; la [incidencia histórica #1](https://github.com/puneet-chandna/requests-native/issues/1), que no se ha reproducido, sigue abierta.
+Las comprobaciones actuales de Windows pasan sin fallos de TLS. Un fallo intermitente anterior, la [incidencia #1](https://github.com/puneet-chandna/requests-native/issues/1), nunca se reprodujo y sigue abierto.
 
 ## Rendimiento
 
-La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) se midió frente a Requests original 2.34.2 y a la versión 1.1.0 en una comparación local por loopback en cinco pares, con 16 cargas de trabajo equivalentes por cliente. La versión 1.1.2 ejecuta el mismo código.
+**Desde Python, la velocidad mediana por carga de trabajo fue de 1.26x a 1.64x la de Requests original con conexiones reutilizadas y de 0.95x a 1.15x en solicitudes aisladas.**
 
-| Cliente | Razón mediana de solicitudes por segundo frente a Requests original | Razón máxima observada frente a Requests original | Máximo observado de solicitudes por segundo | Razón mediana de solicitudes por segundo frente a 1.1.0 |
+La versión [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1), que ejecuta el mismo código que 1.1.2, se comparó con Requests original 2.34.2 y con la versión 1.1.0 por loopback local: cinco pares de mediciones, con 16 cargas de trabajo equivalentes por cliente.
+
+| Cliente | Mediana vs. Requests | Mejor vs. Requests | Pico (solicitudes/s) | Mediana vs. 1.1.0 |
 | --- | --- | --- | --- | --- |
 | Rust asíncrono | 3.25x | 11.35x | 20,216 | 1.02x |
 | Rust bloqueante | 3.50x | 11.53x | 17,557 | 1.16x |
 | Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
-Las razones medianas resumen las 16 razones medianas por carga de trabajo calculadas en los cinco pares.
-Los máximos son las observaciones más altas de una sola medición en los informes, no el rendimiento típico; la razón máxima y el máximo de solicitudes por segundo pueden proceder de mediciones distintas.
-Las mejoras varían según la carga; la inestabilidad de los controles del oráculo deja incertidumbre estadística.
-Desde Python, la velocidad mediana por carga de trabajo fue de 1,26 a 1,64 veces la de Requests original con conexiones reutilizadas y de 0,95 a 1,15 veces en solicitudes aisladas.
-Consulta la [metodología](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) y las [pruebas vinculadas al código fuente exacto](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
+- Cada mediana resume las 16 razones medianas de rendimiento por carga de trabajo en los cinco pares.
+- Los valores de mejor y pico son las mediciones individuales más altas, no el rendimiento típico, y pueden proceder de mediciones distintas.
+- Las mejoras varían según la carga. Algunas mediciones de referencia fueron inestables, por lo que los resultados tienen incertidumbre estadística.
+- Consulta la [metodología](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) y las [pruebas de la versión](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md).
 
 ## Compatibilidad y desarrollo
 
-El tráfico de los componentes integrados `Session`/`HTTPAdapter` usa el transporte nativo. Los adaptadores
-personalizados, las subclases, el monkeypatching y los comportamientos de extensión no compatibles pueden
-recurrir a Python antes de las operaciones de E/S nativas. Prueba tus integraciones con tu propia carga de trabajo.
+El tráfico de los componentes integrados `Session` y `HTTPAdapter` usa el transporte nativo en Rust. Los adaptadores
+personalizados, las subclases, los objetos de `requests` y urllib3 modificados con monkeypatching o reconfigurados
+y las extensiones no compatibles recurren a Python antes de la E/S nativa, con dos excepciones conocidas:
+
+- Reemplazar `socket.socket`, `socket.getaddrinfo` o `create_connection` de urllib3 **no se detecta**. Las herramientas que bloquean, redirigen o registran el acceso a la red de esta forma no ven las solicitudes nativas.
+- Reescribir en el sitio el `__code__` de una función existente solo se detecta con `REQUESTS_NATIVE_STRICT_ADMISSION=1`; consulta la [guía de migración](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md).
+
+Prueba tus integraciones con tu propia carga de trabajo antes de desplegarlas.
 
 Consulta el [inventario de compatibilidad de la API](https://github.com/puneet-chandna/requests-native/blob/main/API_COMPATIBILITY.tsv),
 la [guía de migración](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md) y
@@ -151,6 +144,6 @@ Requests Native es una reescritura **no oficial e independiente** de
 ni a los responsables de Requests original, ni cuenta con su respaldo.
 
 La obra derivada conserva la licencia Apache-2.0, los avisos, el historial y el registro
-original de colaboradores. Consulta [LICENSE](LICENSE), [NOTICE](NOTICE),
-[AUTHORS.rst](AUTHORS.rst), los [avisos del entorno de ejecución](RUST_RUNTIME_NOTICES.html) e
+original de colaboradores. Consulta [LICENSE](https://github.com/puneet-chandna/requests-native/blob/main/LICENSE), [NOTICE](https://github.com/puneet-chandna/requests-native/blob/main/NOTICE),
+[AUTHORS.rst](https://github.com/puneet-chandna/requests-native/blob/main/AUTHORS.rst), los [avisos del entorno de ejecución](https://github.com/puneet-chandna/requests-native/blob/main/RUST_RUNTIME_NOTICES.html) e
 [HISTORY.md](https://github.com/puneet-chandna/requests-native/blob/main/HISTORY.md).

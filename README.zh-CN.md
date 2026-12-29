@@ -10,32 +10,32 @@
 </p>
 
 <p align="center">
-Requests Native 将熟悉的 Python <code>requests</code> API 接入共用的 Rust HTTP 核心。
-Rust 开发者也可以直接使用同一核心提供的原生异步和阻塞客户端。
-两个 Rust 客户端均支持连接池、可配置的超时、代理和 TLS 设置，以及流式请求体和响应体。
+在 Rust HTTP 引擎上运行 Python <code>requests</code> API，也可以直接作为异步和阻塞 Rust 客户端使用。<br>
+支持连接池、可配置的超时、代理、TLS 设置，以及流式请求体和响应体。
 </p>
 
 <p align="center">
 <a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 版本</a> ·
+<a href="https://pypi.org/project/requests-native/">PyPI</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
-<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">安装</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">问题反馈</a>
-
+<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">安装</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/issues">问题反馈</a>
 </p>
 
-## Rust：稳定版 1.1.2
+> **1.1.2 新变化：** 首次发布到 PyPI。代码与 [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 相同；1.1.1 修复了上传期间服务器提前响应时触发的安全漏洞，并加快了 Python 和阻塞 Rust 客户端复用连接时的速度。
 
-这是首个发布到 PyPI 的版本，代码与 1.1.1 相同。1.1.1 修复了服务器在上传完成前就响应时的安全漏洞，并加快了复用连接时的阻塞请求和 Python 请求。
+## Rust
 
 请使用 **Rust 1.98.1 或更高版本**，并添加：
 
 ```toml
 [dependencies]
 requests-native = "1.1.2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] } # 仅异步客户端需要
 ```
 
-crate 名称为 `requests-native`，导入库时使用 `requests_native`。
-异步示例需要 Tokio。默认已包含阻塞客户端。
+crate 名称为 `requests-native`，导入时使用 `requests_native`。
+默认已包含阻塞客户端。
 
 ### 异步
 
@@ -64,38 +64,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-复用客户端即可复用其连接池。
+所有请求使用同一个 `Client`，即可利用连接池。
 
-## Python：从 PyPI 安装 1.1.2
+## Python
 
-使用 **Python 3.10 或更高版本**创建一个新环境：
+需要 **Python 3.10 或更高版本**。请安装到新的虚拟环境中：
 
 ```console
 python -m venv .venv
-```
-
-在 Linux/macOS 上激活环境：
-
-```console
 source .venv/bin/activate
-```
-
-或在 Windows PowerShell 中激活：
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-安装软件包：
-
-```console
+# 在 Windows PowerShell 中改为运行： .venv\Scripts\Activate.ps1
 python -m pip install requests-native
 ```
 
-预编译 wheel 支持 Linux x86-64（glibc 2.34 或更高版本）、Windows x86-64 和搭载 Apple 芯片的 macOS 上的 CPython 3.10 至 3.15，以及 Linux 和 macOS 上的 PyPy 3.11。
-在其他系统上，pip 会从源码构建，需要 [Rust 1.98.1](https://rustup.rs/) 和 C/C++ 编译器。
+预编译 wheel 支持：
 
-使用熟悉的 API：
+- **CPython 3.10 至 3.15：** Linux x86-64（glibc 2.34 或更高版本）、Windows x86-64 和搭载 Apple 芯片的 macOS
+- **PyPy 3.11：** Linux x86-64（glibc 2.34 或更高版本）和搭载 Apple 芯片的 macOS
+
+在其他系统上，pip 会从源码构建，需要 [Rust 1.98.1 或更高版本](https://rustup.rs/)和 C/C++ 编译器。
+
+然后照常使用您熟悉的 `requests` API：
 
 ```python
 import requests
@@ -106,36 +95,41 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-发行包是 `requests-native` **1.1.2**；`import requests` 和
-`requests.__version__ == "2.34.2"` 保留了与 Requests 兼容的标识。
+安装的软件包是 `requests-native` **1.1.2**。为保持与 Requests 兼容，`import requests` 和
+`requests.__version__ == "2.34.2"` 保持不变。
 
-**请与上游 `requests` 使用不同的环境。** 两个发行包占用相同的导入路径；
-依赖名为 `requests` 的包时，可能会重新安装上游 Requests。
-请参阅[安装说明](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst)。
+> [!IMPORTANT]
+> **请将此环境与上游 `requests` 分开。** 两个软件包都安装到同一个 `requests` 导入路径，因此依赖 `requests` 的软件包可能会用上游 Requests 覆盖本软件包。请参阅[安装说明](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst)。
 
-当前 Windows 检查已通过，未将任何 TLS 失败视为可接受；尚未复现的历史[问题 #1](https://github.com/puneet-chandna/requests-native/issues/1) 仍未关闭。
+当前 Windows 检查全部通过，没有 TLS 失败。早期的一个偶发失败（[问题 #1](https://github.com/puneet-chandna/requests-native/issues/1)）一直未能复现，目前仍未关闭。
 
 ## 性能
 
-[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 与原版 Requests 2.34.2 及 1.1.0 版进行了五组本地回环配对对比测量，每个客户端各有 16 项对应的工作负载。1.1.2 的代码与其相同。
+**从 Python 调用时，各工作负载的速度中位数在复用连接时为原版 Requests 的 1.26x 至 1.64x，单次请求时为 0.95x 至 1.15x。**
 
-| 客户端 | 相对原版 Requests 的吞吐量比值中位数 | 相对原版 Requests 的最大实测吞吐量比值 | 最大实测吞吐量（请求/秒） | 相对 1.1.0 的吞吐量比值中位数 |
+[1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) 的代码与 1.1.2 相同。我们通过本地回环将其与原版 Requests 2.34.2 及 1.1.0 版进行了比较：共五组配对测量，每个客户端各有 16 项对应的工作负载。
+
+| 客户端 | 中位数（对比 Requests） | 最高（对比 Requests） | 峰值（请求/秒） | 中位数（对比 1.1.0） |
 | --- | --- | --- | --- | --- |
 | Rust 异步 | 3.25x | 11.35x | 20,216 | 1.02x |
 | Rust 阻塞 | 3.50x | 11.53x | 17,557 | 1.16x |
 | Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
-中位数比值先取每项工作负载在五组配对测量中的比值中位数，再取这 16 个中位数的中位数。
-峰值是报告中单次测量的最高观测值，不代表典型性能；最大比值和最高请求数/秒可能来自不同测量。
-提升幅度随工作负载而异；oracle 对照不稳定，仍存在统计不确定性。
-从 Python 调用时，各工作负载的速度中位数在复用连接时为原版 Requests 的 1.26 至 1.64 倍，单次请求时为 0.95 至 1.15 倍。
-请参阅[测量方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)和[对应源码的证据](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)。
+- 每个中位数汇总了五组配对测量中 16 项工作负载各自的吞吐量比值中位数。
+- 最高值和峰值是单次测量的最高结果，不代表典型性能，并且可能来自不同测量。
+- 提升幅度随工作负载而异。部分基准测量不稳定，因此结果存在统计不确定性。
+- 请参阅[测量方法](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md)和[发布证据](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md)。
 
 ## 兼容性与开发
 
-内置 `Session`/`HTTPAdapter` 的请求使用原生传输。
-自定义适配器、子类、猴子补丁和不受支持的扩展行为可能在原生 I/O 开始前回退到 Python。
-请使用自己的工作负载测试集成。
+内置 `Session` 和 `HTTPAdapter` 的请求使用 Rust 原生传输。自定义适配器、子类、
+经过猴子补丁或重新配置的 `requests` 和 urllib3 对象，以及不受支持的扩展，
+会在原生 I/O 开始前回退到 Python，但有两种已知例外：
+
+- 替换 `socket.socket`、`socket.getaddrinfo` 或 urllib3 的 `create_connection` **不会被检测到**。以这种方式拦截、重定向或记录网络访问的工具看不到原生请求。
+- 原地改写现有函数的 `__code__` 只有在设置 `REQUESTS_NATIVE_STRICT_ADMISSION=1` 时才会被检测到；请参阅[移植指南](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md)。
+
+部署前，请使用自己的工作负载测试集成。
 
 请参阅 [API 兼容性清单](https://github.com/puneet-chandna/requests-native/blob/main/API_COMPATIBILITY.tsv)、
 [移植指南](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md)和
@@ -150,6 +144,6 @@ Requests Native 是 [PSF Requests](https://github.com/psf/requests) 的**非官�
 也未获得其背书。
 
 本衍生项目保留 Apache-2.0 许可证、声明、历史记录和原始贡献者记录。
-请参阅 [LICENSE](LICENSE)、[NOTICE](NOTICE)、
-[AUTHORS.rst](AUTHORS.rst)、[运行时声明](RUST_RUNTIME_NOTICES.html)和
+请参阅 [LICENSE](https://github.com/puneet-chandna/requests-native/blob/main/LICENSE)、[NOTICE](https://github.com/puneet-chandna/requests-native/blob/main/NOTICE)、
+[AUTHORS.rst](https://github.com/puneet-chandna/requests-native/blob/main/AUTHORS.rst)、[运行时声明](https://github.com/puneet-chandna/requests-native/blob/main/RUST_RUNTIME_NOTICES.html)和
 [HISTORY.md](https://github.com/puneet-chandna/requests-native/blob/main/HISTORY.md)。

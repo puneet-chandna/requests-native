@@ -411,8 +411,11 @@ Admission runs in one of two modes:
   the start of admission. Tests of that contract request it through the
   `strict_admission` fixture.
 
-In-place mutation of an existing function or descriptor is therefore the one
-kind of customization the default mode does not detect. Both modes keep the same
+In-place mutation of an existing function or descriptor is therefore not
+detected in the default mode. A known gap in both modes is replacing
+`socket.socket`, `socket.getaddrinfo` or urllib3's
+`util.connection.create_connection`: the native transport opens its own sockets
+and does not call the replacement. Both modes keep the same
 manager, pool, retry, timeout, TLS, proxy, cookie and response behavior. Direct
 calls to public adapter methods continue to use the visible urllib3 objects.
 Pickling omits Rust shadow state and recreates it lazily. `close()` clears both
