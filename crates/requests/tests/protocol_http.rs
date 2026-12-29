@@ -4067,7 +4067,7 @@ fn blocking_frames_are_handed_over_until_the_declared_length() {
             let mut remaining = vec![body.declared_remaining()];
             loop {
                 let (rest, frame) = runtime
-                    .block_on(body.next_frame_async(1, false))
+                    .block_on(body.read_frame_async(1, false))
                     .expect("read one frame");
                 body = rest;
                 remaining.push(body.declared_remaining());

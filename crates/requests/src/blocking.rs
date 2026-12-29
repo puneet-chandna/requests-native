@@ -945,30 +945,6 @@ impl ResponseBody {
         Some(bytes)
     }
 
-    /// Read from the async response body without creating another runtime
-    /// submission. Ownership makes cancellation drop the body and its lease.
-    #[doc(hidden)]
-    pub async fn read_async(
-        self,
-        amount: Option<usize>,
-        allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        self.read_async_inner(amount, allow_encoded_completion, true)
-            .await
-    }
-
-    /// Read at most one transport frame. Decoders use this so reaching their
-    /// requested decoded output does not consume a later EOF implicitly.
-    #[doc(hidden)]
-    pub async fn read_frame_async(
-        self,
-        maximum: usize,
-        allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        self.read_async_inner(Some(maximum), allow_encoded_completion, false)
-            .await
-    }
-
     /// How many bytes are left according to the declared length.
     #[doc(hidden)]
     pub fn declared_remaining(&self) -> Option<u64> {
@@ -980,138 +956,83 @@ impl ResponseBody {
         expected.checked_add(u64::try_from(buffered).ok()?)
     }
 
-    /// Read at most one transport frame without copying it. An empty result
-    /// means that the body has ended.
-    #[doc(hidden)]
-    pub async fn next_frame_async(
-        mut self,
-        maximum: usize,
-        allow_encoded_completion: bool,
-    ) -> io::Result<(Self, Bytes)> {
-        if self.remainder.is_none() {
-            if let Some(error) = self.pending_error.take() {
-                return Err(error);
-            }
-            let Some(body) = self.inner.as_mut().filter(|_| !self.terminal) else {
-                self.terminal = true;
-                return Ok((self, Bytes::new()));
-            };
-            let frame = loop {
-                match poll_fn(|context| Pin::new(&mut *body).poll_next(context)).await {
-                    Some(Ok(frame)) if frame.is_empty() => {}
-                    frame => break frame,
-                }
-            };
-            match frame {
-                Some(Ok(frame)) => self.remainder = Some(frame),
-                Some(Err(error)) => {
-                    self.terminal = true;
-                    return Err(io::Error::other(error));
-                }
-                None => {
-                    self.terminal = true;
-                    self.inner = None;
-                    return Ok((self, Bytes::new()));
-                }
-            }
-        }
-        let available = self.remainder.as_ref().map_or(0, Bytes::len).min(maximum);
-        let bytes = self
-            .take_received(available, allow_encoded_completion)
-            .unwrap_or_default();
-        Ok((self, bytes))
-    }
-
-    async fn read_async_inner(
-        mut self,
-        amount: Option<usize>,
-        allow_encoded_completion: bool,
-        fill_requested: bool,
-    ) -> io::Result<(Self, Vec<u8>)> {
-        if amount == Some(0) {
-            return Ok((self, Vec::new()));
-        }
-        let mut output = Vec::new();
-        if let Some(remainder) = self.remainder.take() {
-            match amount {
-                Some(amount) => {
-                    let read = amount.min(remainder.len());
-                    output.extend_from_slice(&remainder[..read]);
-                    if read < remainder.len() {
-                        self.remainder = Some(remainder.slice(read..));
-                    }
-                    if output.len() == amount {
-                        self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
-                        return Ok((self, output));
-                    }
-                }
-                None => output.extend_from_slice(&remainder),
-            }
-            self.finish_declared_length_if_buffer_empty(allow_encoded_completion);
+    /// Wait until received bytes are at hand, or return `false` at the end.
+    async fn receive(&mut self) -> io::Result<bool> {
+        if self.remainder.is_some() {
+            return Ok(true);
         }
         if let Some(error) = self.pending_error.take() {
             return Err(error);
         }
-        if self.terminal {
-            return Ok((self, output));
-        }
-        let Some(mut body) = self.inner.take() else {
-            self.terminal = true;
-            return Ok((self, output));
-        };
-
-        loop {
-            let frame = loop {
-                match poll_fn(|context| Pin::new(&mut body).poll_next(context)).await {
+        let frame = match self.inner.as_mut() {
+            Some(body) if !self.terminal => loop {
+                match poll_fn(|context| Pin::new(&mut *body).poll_next(context)).await {
                     Some(Ok(frame)) if frame.is_empty() => {}
                     frame => break frame,
                 }
-            };
-            match frame {
-                Some(Ok(frame)) => match amount {
-                    Some(amount) => {
-                        let wanted = amount.saturating_sub(output.len());
-                        let read = wanted.min(frame.len());
-                        output.extend_from_slice(&frame[..read]);
-                        if read < frame.len() {
-                            self.remainder = Some(frame.slice(read..));
-                        }
-                        if self.remainder.is_none() {
-                            body.finish_declared_length(allow_encoded_completion);
-                        }
-                        if body.is_terminal() {
-                            self.terminal = true;
-                            return Ok((self, output));
-                        }
-                        if output.len() == amount || !fill_requested {
-                            self.inner = Some(body);
-                            return Ok((self, output));
-                        }
-                    }
-                    None => {
-                        output.extend_from_slice(&frame);
-                        body.finish_declared_length(allow_encoded_completion);
-                        if body.is_terminal() {
-                            self.terminal = true;
-                            return Ok((self, output));
-                        }
-                    }
-                },
-                Some(Err(error)) => {
-                    self.terminal = true;
-                    let error = io::Error::other(error);
-                    if output.is_empty() {
-                        return Err(error);
-                    }
-                    self.pending_error = Some(error);
-                    return Ok((self, output));
+            },
+            _ => None,
+        };
+        if let Some(Ok(frame)) = frame {
+            self.remainder = Some(frame);
+            return Ok(true);
+        }
+        self.terminal = true;
+        self.inner = None;
+        match frame {
+            Some(Err(error)) => Err(io::Error::other(error)),
+            _ => Ok(false),
+        }
+    }
+
+    fn take_up_to(&mut self, maximum: usize, allow_encoded_completion: bool) -> Bytes {
+        let available = self.remainder.as_ref().map_or(0, Bytes::len);
+        self.take_received(available.min(maximum), allow_encoded_completion)
+            .unwrap_or_default()
+    }
+
+    /// Read at most one transport frame, or nothing at the end of the body.
+    ///
+    /// Decoders use this so reaching their requested decoded output does not
+    /// consume a later EOF implicitly. Ownership makes cancellation drop the
+    /// body and its lease.
+    #[doc(hidden)]
+    pub async fn read_frame_async(
+        mut self,
+        maximum: usize,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Bytes)> {
+        self.receive().await?;
+        let bytes = self.take_up_to(maximum, allow_encoded_completion);
+        Ok((self, bytes))
+    }
+
+    /// Read `amount` bytes, or everything, in the frames they arrived in.
+    #[doc(hidden)]
+    pub async fn read_async(
+        mut self,
+        amount: Option<usize>,
+        allow_encoded_completion: bool,
+    ) -> io::Result<(Self, Vec<Bytes>)> {
+        let mut frames = Vec::new();
+        let mut missing = amount.unwrap_or(usize::MAX);
+        while missing != 0 {
+            match self.receive().await {
+                Ok(true) => {
+                    let frame = self.take_up_to(missing, allow_encoded_completion);
+                    missing -= frame.len();
+                    frames.push(frame);
                 }
-                None => {
-                    self.terminal = true;
-                    return Ok((self, output));
+                Ok(false) => break,
+                Err(error) if frames.is_empty() => return Err(error),
+                Err(error) => {
+                    // The next read reports it, after these bytes.
+                    self.pending_error = Some(error);
+                    break;
                 }
             }
         }
+        Ok((self, frames))
     }
 
     /// Mark an encoded wire body clean only after its decoder has proved that

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use bytes::Bytes;
 use pyo3::PyTraverseError;
 use pyo3::basic::CompareOp;
 use pyo3::exceptions::{PyNameError, PyRuntimeError, PyStopIteration, PyTypeError, PyValueError};
@@ -465,6 +466,22 @@ fn new_native_raw(py: Python<'_>, state: NativeAdapterRaw) -> PyResult<Bound<'_,
     // A failed call may leave the state behind; do not keep its connection open.
     drop(PENDING_RAW.with_borrow_mut(Option::take));
     raw
+}
+
+fn joined_bytes(py: Python<'_>, frames: &[Bytes]) -> PyResult<Py<PyAny>> {
+    if let [frame] = frames {
+        return Ok(PyBytes::new(py, frame).into_any().unbind());
+    }
+    let length = frames.iter().map(Bytes::len).sum();
+    let joined = PyBytes::new_with(py, length, |mut space| {
+        for frame in frames {
+            let (head, tail) = space.split_at_mut(frame.len());
+            head.copy_from_slice(frame);
+            space = tail;
+        }
+        Ok(())
+    })?;
+    Ok(joined.into_any().unbind())
 }
 
 /// Whether the caller joins all chunks, so that nobody sees their sizes.
@@ -5338,24 +5355,16 @@ impl NativeAdapterRaw {
         self.decoded_offset = 0;
     }
 
-    fn read_wire(
+    fn read_frame(
         &mut self,
         py: Python<'_>,
-        amount: Option<usize>,
+        maximum: usize,
         suppress_incomplete: bool,
         allow_encoded_completion: bool,
-        fill_requested: bool,
-    ) -> PyResult<Vec<u8>> {
+    ) -> PyResult<Bytes> {
         self.read_body(py, suppress_incomplete, async move |body| {
-            if fill_requested {
-                body.read_async(amount, allow_encoded_completion).await
-            } else {
-                body.read_frame_async(
-                    amount.expect("frame reads always have a maximum"),
-                    allow_encoded_completion,
-                )
+            body.read_frame_async(maximum, allow_encoded_completion)
                 .await
-            }
         })
     }
 
@@ -5423,9 +5432,7 @@ impl NativeAdapterRaw {
         let whole = PyBytes::new_with(py, length, |space| {
             while received < length {
                 let wanted = length - received;
-                let frame = self.read_body(py, true, async move |body| {
-                    body.next_frame_async(wanted, true).await
-                })?;
+                let frame = self.read_frame(py, wanted, true, true)?;
                 if frame.is_empty() {
                     truncated = Some(PyBytes::new(py, &space[..received]).unbind());
                     return Err(PyRuntimeError::new_err("the body ended early"));
@@ -5586,9 +5593,9 @@ impl NativeAdapterRaw {
                 _ => false,
             };
             let wire = if has_tail {
-                Vec::new()
+                Bytes::new()
             } else {
-                self.read_wire(py, Some(8192), false, false, false)?
+                self.read_frame(py, 8192, false, false)?
             };
             let read = wire.len();
             if read == 0 && !has_tail {
@@ -5639,7 +5646,15 @@ impl NativeAdapterRaw {
         amount: Option<usize>,
         decoder: &Bound<'_, PyAny>,
     ) -> PyResult<Vec<u8>> {
-        let wire = self.read_wire(py, amount, false, false, false)?;
+        let wire = match amount {
+            Some(amount) => self.read_frame(py, amount, false, false)?,
+            None => self
+                .read_body(py, false, async move |body| {
+                    body.read_async(None, false).await
+                })?
+                .concat()
+                .into(),
+        };
         let read = wire.len();
         if read == 0 {
             self.body = None;
@@ -5724,12 +5739,14 @@ impl NativeAdapterRaw {
             }
             return Ok(PyBytes::new(py, &bytes).into_any().unbind());
         }
-        let bytes = self.read_wire(py, amount, true, true, true)?;
-        if bytes.is_empty() {
+        let frames = self.read_body(py, true, async move |body| {
+            body.read_async(amount, true).await
+        })?;
+        if frames.is_empty() {
             self.closed = true;
             self.body = None;
         }
-        Ok(PyBytes::new(py, &bytes).into_any().unbind())
+        joined_bytes(py, &frames)
     }
 }
 
