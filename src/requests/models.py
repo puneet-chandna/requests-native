@@ -14,6 +14,7 @@ import datetime
 # Implicit import within threads may cause LookupError when standard library is in a ZIP,
 # such as in Embedded Python. See https://github.com/psf/requests/issues/3578.
 import encodings.idna  # noqa: F401
+from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from io import UnsupportedOperation
 from typing import (
@@ -107,6 +108,9 @@ CONTENT_CHUNK_SIZE: int = 10 * 1024
 ITER_CHUNK_SIZE: int = 512
 
 
+_URLENCODE = urlencode
+
+
 class RequestEncodingMixin:
     url: str | None
 
@@ -160,6 +164,9 @@ class RequestEncodingMixin:
         if parameters are supplied as a dict.
         """
 
+        if type(data) is OrderedDict and not data and urlencode is _URLENCODE:
+            # A request without parameters, after they were merged.
+            return ""
         if isinstance(data, (str, bytes)):
             return data
         elif _t.has_read(data):

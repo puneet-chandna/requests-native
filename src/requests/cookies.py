@@ -157,6 +157,15 @@ def get_cookie_header(jar: CookieJar, request: PreparedRequest) -> str | None:
     :rtype: str
     """
     r = MockRequest(request)
+    if (
+        _is_empty_jar(jar)
+        and "add_cookie_header" not in jar.__dict__
+        and not cookielib.debug
+    ):
+        # An empty jar only notes when it was asked.
+        now = int(time.time())
+        jar._now = jar._policy._now = now  # type: ignore[attr-defined]
+        return None
     jar.add_cookie_header(r)  # type: ignore[arg-type]
     return r.get_new_headers().get("Cookie")
 
@@ -476,6 +485,26 @@ class RequestsCookieJar(CookieJar, MutableMapping[str, str | None]):  # type: ig
         return self._policy
 
 
+def _jar_methods() -> tuple[Any, ...]:
+    return (
+        RequestsCookieJar.__iter__,
+        RequestsCookieJar.update,
+        RequestsCookieJar.add_cookie_header,
+    )
+
+
+_JAR_METHODS = _jar_methods()
+
+
+def _is_empty_jar(jar: Any) -> bool:
+    """Whether ``jar`` holds nothing and does nothing of its own."""
+    return (
+        type(jar) is RequestsCookieJar
+        and not jar._cookies  # type: ignore[attr-defined]
+        and _jar_methods() == _JAR_METHODS
+    )
+
+
 def _copy_cookie_jar(jar: CookieJar | None) -> CookieJar | None:  # type: ignore[reportUnusedFunction]  # cross-module usage in models.py
     if jar is None:
         return None
@@ -591,6 +620,8 @@ def cookiejar_from_dict(
     """
     if cookiejar is None:
         cookiejar = RequestsCookieJar()
+        if type(cookie_dict) is dict and not cookie_dict:
+            return cookiejar
 
     if cookie_dict is not None:
         names_from_jar = [cookie.name for cookie in cookiejar]
@@ -612,6 +643,9 @@ def merge_cookies(
     """
     if not isinstance(cookiejar, cookielib.CookieJar):  # runtime guard
         raise ValueError("You can only merge into CookieJar")
+
+    if type(cookiejar) is RequestsCookieJar and _is_empty_jar(cookies):
+        return cookiejar
 
     if isinstance(cookies, dict):
         cookiejar = cookiejar_from_dict(cookies, cookiejar=cookiejar, overwrite=False)

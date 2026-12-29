@@ -85,12 +85,42 @@ class CaseInsensitiveDict(MutableMapping[str, _VT], Generic[_VT]):
         # Compare insensitively
         return dict(self.lower_items()) == dict(other_dict.lower_items())
 
+    def _merge_base(self) -> CaseInsensitiveDict[_VT] | None:
+        """Return a copy without ``None`` values, the start of a merged setting.
+
+        Return ``None`` when a changed class or store has to be read through its
+        own methods.
+        """
+        store = self._store
+        if type(store) is not OrderedDict or _canonical_methods() != _CANONICAL_METHODS:
+            return None
+        merged: CaseInsensitiveDict[_VT] = CaseInsensitiveDict()
+        merged._store = store.copy()
+        for key, (_, value) in store.items():
+            if value is None:
+                del merged._store[key]
+        return merged
+
     # Copy is required
     def copy(self) -> CaseInsensitiveDict[_VT]:
         return CaseInsensitiveDict(self._store.values())
 
     def __repr__(self) -> str:
         return str(dict(self.items()))
+
+
+def _canonical_methods() -> tuple[Any, ...]:
+    return (
+        CaseInsensitiveDict.__init__,
+        CaseInsensitiveDict.__iter__,
+        CaseInsensitiveDict.__getitem__,
+        CaseInsensitiveDict.__setitem__,
+        CaseInsensitiveDict.items,
+        CaseInsensitiveDict.update,
+    )
+
+
+_CANONICAL_METHODS = _canonical_methods()
 
 
 class LookupDict(dict[str, _VT]):

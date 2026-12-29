@@ -73,6 +73,8 @@ if TYPE_CHECKING:
     from . import _types as _t
     from .adapters import BaseAdapter
 
+_TO_KEY_VAL_LIST = to_key_val_list
+
 # Preferred clock, based on which one is more accurate on a given system.
 if sys.platform == "win32":
     preferred_clock = time.perf_counter
@@ -93,6 +95,23 @@ def merge_setting(
 
     if request_setting is None:
         return session_setting
+
+    if (
+        type(request_setting) is dict
+        and not request_setting
+        and to_key_val_list is _TO_KEY_VAL_LIST
+    ):
+        # Most requests bring no setting of their own.
+        if dict_class is OrderedDict and type(session_setting) is dict:
+            if not session_setting:
+                return OrderedDict()
+        elif (
+            dict_class is CaseInsensitiveDict
+            and type(session_setting) is CaseInsensitiveDict
+        ):
+            merged_headers = session_setting._merge_base()  # pyright: ignore[reportPrivateUsage]
+            if merged_headers is not None:
+                return merged_headers
 
     # Bypass if not a dictionary (e.g. verify)
     if not (
