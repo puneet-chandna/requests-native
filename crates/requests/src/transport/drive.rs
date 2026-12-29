@@ -29,10 +29,11 @@ use super::ConnectedSocket;
 const MINIMUM_WAIT: Duration = Duration::from_millis(1);
 /// Most bytes one read may return.
 ///
-/// hyper doubles its buffer for as long as reads fill it. Large buffers have to
-/// be cleared before every read here, and allocating new ones for each
-/// connection costs more in page faults than the saved calls are worth.
-const MAXIMUM_READ: usize = 64 * 1024;
+/// hyper doubles its buffer whenever a read fills it. Staying one byte short of
+/// 64 KiB stops it there. Larger buffers cost more than the calls they save:
+/// they are cleared before every read, and allocators such as glibc's hand
+/// them back to the system each time, so every read page-faults again.
+const MAXIMUM_READ: usize = 64 * 1024 - 1;
 
 /// The longest a blocked write keeps the socket from being read. A peer may
 /// answer without taking the rest of the request.
