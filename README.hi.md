@@ -10,33 +10,32 @@
 </p>
 
 <p align="center">
-Requests Native, Python की परिचित <code>requests</code> API को Rust में लिखे एक साझा HTTP कोर से जोड़ता है।
-यही कोर Rust के लिए नेटिव असिंक्रोनस और ब्लॉकिंग क्लाइंट के रूप में भी सीधे उपलब्ध है।
-दोनों Rust क्लाइंट कनेक्शन पूलिंग, कॉन्फ़िगर किए जा सकने वाले टाइमआउट, proxy और TLS सेटिंग्स
-और अनुरोध व प्रतिक्रिया बॉडी की स्ट्रीमिंग का समर्थन करते हैं।
+Rust के HTTP इंजन पर चलने वाली Python की <code>requests</code> API, जो असिंक्रोनस और ब्लॉकिंग Rust क्लाइंट के रूप में सीधे भी उपलब्ध है।<br>
+कनेक्शन पूलिंग, कॉन्फ़िगर किए जा सकने वाले टाइमआउट, proxy, TLS सेटिंग्स, और अनुरोध व प्रतिक्रिया बॉडी की स्ट्रीमिंग।
 </p>
 
 <p align="center">
-<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1">1.1.1 रिलीज़</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.2">1.1.2 रिलीज़</a> ·
+<a href="https://pypi.org/project/requests-native/">PyPI</a> ·
 <a href="https://crates.io/crates/requests-native">crates.io</a> ·
-<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">इंस्टॉलेशन</a> · <a href="https://github.com/puneet-chandna/requests-native/issues">समस्याएँ</a>
-
+<a href="https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst">इंस्टॉलेशन</a> ·
+<a href="https://github.com/puneet-chandna/requests-native/issues">समस्याएँ</a>
 </p>
 
-## Rust: स्थिर संस्करण 1.1.1
+> **1.1.2 में नया:** PyPI पर पहली रिलीज़। इसका कोड [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) जैसा ही है, जिसमें अपलोड के दौरान सर्वर के समय से पहले जवाब देने से होने वाली सुरक्षा खामी ठीक की गई थी और Python व ब्लॉकिंग Rust के लिए दोबारा इस्तेमाल किए गए कनेक्शन तेज़ किए गए थे।
 
-यह रिलीज़ उन अपलोड की सुरक्षा खामी ठीक करती है जिनका सर्वर समय से पहले जवाब दे देता है, और दोबारा इस्तेमाल किए गए कनेक्शन पर blocking और Python अनुरोध तेज़ करती है। सार्वजनिक API नहीं बदला है।
+## Rust
 
 **Rust 1.98.1 या उससे नया संस्करण** इस्तेमाल करें और यह जोड़ें:
 
 ```toml
 [dependencies]
-requests-native = "1.1.1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+requests-native = "1.1.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] } # केवल असिंक्रोनस क्लाइंट के लिए
 ```
 
-क्रेट का नाम `requests-native` है; लाइब्रेरी का इंपोर्ट नाम `requests_native` है।
-असिंक्रोनस उदाहरण के लिए Tokio चाहिए। ब्लॉकिंग क्लाइंट डिफ़ॉल्ट रूप से शामिल है।
+क्रेट का नाम `requests-native` है; इसे `requests_native` नाम से इंपोर्ट करें।
+ब्लॉकिंग क्लाइंट डिफ़ॉल्ट रूप से शामिल है।
 
 ### असिंक्रोनस
 
@@ -65,42 +64,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-कनेक्शन पूल का दोबारा इस्तेमाल करने के लिए उसी क्लाइंट का दोबारा इस्तेमाल करें।
+कनेक्शन पूलिंग का फ़ायदा पाने के लिए सभी अनुरोधों में एक ही `Client` इस्तेमाल करें।
 
-## Python: 1.1.1 का बेहतर सोर्स कोड इंस्टॉल करें
+## Python
 
-अगले कुछ दिनों में PyPI पर प्रकाशन की योजना है; प्रकाशन की तैयारी
-पूरी की जा रही है। Python वितरण **अभी PyPI पर प्रकाशित नहीं हुआ है**;
-फ़िलहाल `v1.1.1` का बेहतर सोर्स कोड इस्तेमाल करें। इस रिलीज़ में Python के स्थिर wheels शामिल नहीं हैं।
-
-आपको **CPython 3.10+**, Git, रिपॉज़िटरी में तय किया गया **Rust 1.98.1** टूलचेन
-और एक नेटिव C/C++ कंपाइलर (Windows पर MSVC Build Tools) चाहिए।
-[rustup](https://rustup.rs/) से Rust इंस्टॉल करें, फिर एक नया एनवायरनमेंट बनाएँ:
+**Python 3.10 या उससे नया संस्करण** चाहिए। इसे एक नए वर्चुअल एनवायरनमेंट में इंस्टॉल करें:
 
 ```console
-rustup toolchain install 1.98.1 --profile minimal
 python -m venv .venv
-```
-
-Linux/macOS पर इसे सक्रिय करें:
-
-```console
 source .venv/bin/activate
+# Windows PowerShell पर इसकी जगह यह चलाएँ: .venv\Scripts\Activate.ps1
+python -m pip install requests-native
 ```
 
-या Windows PowerShell में:
+पहले से बने wheels इनके लिए उपलब्ध हैं:
 
-```powershell
-.venv\Scripts\Activate.ps1
-```
+- **CPython 3.10 से 3.15:** Linux x86-64 (glibc 2.34 या नया), Windows x86-64 और Apple silicon वाला macOS
+- **PyPy 3.11:** Linux x86-64 (glibc 2.34 या नया) और Apple silicon वाला macOS
 
-टैग वाला सोर्स कोड इंस्टॉल करें:
+बाकी सिस्टम पर pip सोर्स कोड से बिल्ड करता है, जिसके लिए [Rust 1.98.1 या नया](https://rustup.rs/) और एक C/C++ कंपाइलर चाहिए।
 
-```console
-python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
-```
-
-परिचित API इस्तेमाल करें:
+फिर `requests` की वही API इस्तेमाल करें जिसे आप पहले से जानते हैं:
 
 ```python
 import requests
@@ -111,36 +95,41 @@ with requests.Session() as session:
     print(response.json())
 ```
 
-वितरण `requests-native` **1.1.1** है; `import requests` और
-`requests.__version__ == "2.34.2"`, Requests के साथ संगतता की पहचान बनाए रखते हैं।
+इंस्टॉल होने वाला पैकेज `requests-native` **1.1.2** है। Requests के साथ संगतता के लिए `import requests` और
+`requests.__version__ == "2.34.2"` वैसे ही रहते हैं।
 
-**मूल `requests` पैकेज से अलग एनवायरनमेंट इस्तेमाल करें।** दोनों वितरण
-एक ही इंपोर्ट पथ का इस्तेमाल करते हैं; `requests` नाम वाले पैकेज पर निर्भरता
-मूल Requests को दोबारा इंस्टॉल कर सकती है। [इंस्टॉलेशन का विवरण](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst) देखें।
+> [!IMPORTANT]
+> **इस एनवायरनमेंट को मूल `requests` से अलग रखें।** दोनों पैकेज एक ही `requests` इंपोर्ट पथ पर इंस्टॉल होते हैं, इसलिए `requests` माँगने वाली कोई निर्भरता इस पैकेज की जगह मूल Requests इंस्टॉल कर सकती है। [इंस्टॉलेशन का विवरण](https://github.com/puneet-chandna/requests-native/blob/main/docs/user/install.rst) देखें।
 
-Windows की मौजूदा जाँचें बिना किसी TLS विफलता को स्वीकार किए पास हुई हैं; पुरानी [समस्या #1](https://github.com/puneet-chandna/requests-native/issues/1), जिसे दोबारा उत्पन्न नहीं किया जा सका, अभी खुली है।
+Windows की मौजूदा जाँचें बिना किसी TLS विफलता के पास होती हैं। कभी-कभी होने वाली एक पुरानी विफलता, [समस्या #1](https://github.com/puneet-chandna/requests-native/issues/1), दोबारा उत्पन्न नहीं की जा सकी और अभी खुली है।
 
 ## प्रदर्शन
 
-संस्करण [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1) को मूल Requests 2.34.2 और संस्करण 1.1.0 के मुकाबले स्थानीय लूपबैक तुलना में पाँच जोड़ी मापों से जाँचा गया, जिसमें हर क्लाइंट के लिए 16 समान कार्यभार थे।
+**Python से, हर कार्यभार की माध्यिका गति दोबारा इस्तेमाल किए गए कनेक्शन पर मूल Requests की 1.26x से 1.64x और अकेले अनुरोधों पर 0.95x से 1.15x रही।**
 
-| क्लाइंट | मूल Requests के मुकाबले थ्रूपुट का माध्यिका अनुपात | मूल Requests के मुकाबले थ्रूपुट का अधिकतम मापा गया अनुपात | अधिकतम मापा गया थ्रूपुट (अनुरोध/सेकंड) | 1.1.0 के मुकाबले थ्रूपुट का माध्यिका अनुपात |
+संस्करण [1.1.1](https://github.com/puneet-chandna/requests-native/releases/tag/v1.1.1), जिसका कोड 1.1.2 जैसा ही है, की तुलना स्थानीय लूपबैक पर मूल Requests 2.34.2 और संस्करण 1.1.0 से की गई: पाँच जोड़ी माप, हर क्लाइंट के लिए 16 समान कार्यभार।
+
+| क्लाइंट | माध्यिका बनाम Requests | सर्वश्रेष्ठ बनाम Requests | शिखर (अनुरोध/सेकंड) | माध्यिका बनाम 1.1.0 |
 | --- | --- | --- | --- | --- |
 | Rust असिंक्रोनस | 3.25x | 11.35x | 20,216 | 1.02x |
 | Rust ब्लॉकिंग | 3.50x | 11.53x | 17,557 | 1.16x |
 | Python | 1.20x | 2.33x | 3,195 | 1.97x |
 
-माध्यिका अनुपात पाँच जोड़ी मापों में हर कार्यभार के लिए निकाले गए 16 माध्यिका अनुपातों की माध्यिका हैं।
-अधिकतम मान रिपोर्टों में किसी एक माप के सबसे ऊँचे मान हैं, सामान्य प्रदर्शन नहीं; अधिकतम अनुपात और अधिकतम अनुरोध/सेकंड अलग-अलग मापों से मिल सकते हैं।
-लाभ कार्यभार के अनुसार बदलते हैं; ऑरेकल नियंत्रणों की अस्थिरता के कारण सांख्यिकीय अनिश्चितता बनी हुई है।
-Python से कॉल करने पर, हर कार्यभार की माध्यिका गति दोबारा इस्तेमाल किए गए कनेक्शन पर मूल Requests की 1.26 से 1.64 गुना और अकेले अनुरोधों पर 0.95 से 1.15 गुना रही।
-[पद्धति](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) और [सटीक सोर्स कोड से जुड़े प्रमाण](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md) देखें।
+- हर माध्यिका, पाँच जोड़ी मापों में हर कार्यभार के लिए निकाले गए 16 माध्यिका थ्रूपुट अनुपातों का सार है।
+- सर्वश्रेष्ठ और शिखर मान किसी एक माप के सबसे ऊँचे मान हैं, सामान्य प्रदर्शन नहीं, और अलग-अलग मापों से मिल सकते हैं।
+- लाभ कार्यभार के अनुसार बदलते हैं। तुलना के कुछ आधार माप अस्थिर थे, इसलिए नतीजों में सांख्यिकीय अनिश्चितता है।
+- [पद्धति](https://github.com/puneet-chandna/requests-native/blob/main/benchmarks/README.md) और [रिलीज़ के प्रमाण](https://github.com/puneet-chandna/requests-native/blob/main/docs/dev/release-readiness.md) देखें।
 
 ## संगतता और विकास
 
-अंतर्निहित `Session`/`HTTPAdapter` का ट्रैफ़िक नेटिव ट्रांसपोर्ट इस्तेमाल करता है। कस्टम
-एडैप्टर, सबक्लास, मंकीपैचिंग और असमर्थित एक्सटेंशन व्यवहार के लिए नेटिव I/O से पहले
-Python पर वापस जाया जा सकता है। अपने कार्यभार के साथ इंटीग्रेशन की जाँच करें।
+अंतर्निहित `Session` और `HTTPAdapter` का ट्रैफ़िक Rust का नेटिव ट्रांसपोर्ट इस्तेमाल करता है। कस्टम एडैप्टर,
+सबक्लास, मंकीपैच या दोबारा कॉन्फ़िगर किए गए `requests` और urllib3 ऑब्जेक्ट, और असमर्थित एक्सटेंशन
+नेटिव I/O से पहले Python पर लौट जाते हैं। इसके दो ज्ञात अपवाद हैं:
+
+- `socket.socket`, `socket.getaddrinfo` या urllib3 के `create_connection` को बदलने का **पता नहीं चलता**। इस तरीके से नेटवर्क एक्सेस रोकने, मोड़ने या रिकॉर्ड करने वाले टूल नेटिव अनुरोधों को नहीं देख पाते।
+- किसी मौजूदा फ़ंक्शन के `__code__` को सीधे बदलने का पता केवल `REQUESTS_NATIVE_STRICT_ADMISSION=1` के साथ चलता है; [पोर्टिंग गाइड](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md) देखें।
+
+डिप्लॉय करने से पहले अपने कार्यभार के साथ इंटीग्रेशन की जाँच करें।
 
 [API संगतता सूची](https://github.com/puneet-chandna/requests-native/blob/main/API_COMPATIBILITY.tsv),
 [पोर्टिंग गाइड](https://github.com/puneet-chandna/requests-native/blob/main/PORTING.md) और
@@ -155,6 +144,6 @@ Requests Native, [PSF Requests](https://github.com/psf/requests) का
 या मूल Requests के रखरखावकर्ताओं से कोई संबद्धता नहीं है और न ही उनका समर्थन प्राप्त है।
 
 यह व्युत्पन्न परियोजना Apache-2.0 लाइसेंस, सूचनाएँ, इतिहास और मूल
-योगदानकर्ताओं का रिकॉर्ड बनाए रखती है। [LICENSE](LICENSE), [NOTICE](NOTICE),
-[AUTHORS.rst](AUTHORS.rst), [रनटाइम सूचनाएँ](RUST_RUNTIME_NOTICES.html) और
+योगदानकर्ताओं का रिकॉर्ड बनाए रखती है। [LICENSE](https://github.com/puneet-chandna/requests-native/blob/main/LICENSE), [NOTICE](https://github.com/puneet-chandna/requests-native/blob/main/NOTICE),
+[AUTHORS.rst](https://github.com/puneet-chandna/requests-native/blob/main/AUTHORS.rst), [रनटाइम सूचनाएँ](https://github.com/puneet-chandna/requests-native/blob/main/RUST_RUNTIME_NOTICES.html) और
 [HISTORY.md](https://github.com/puneet-chandna/requests-native/blob/main/HISTORY.md) देखें।

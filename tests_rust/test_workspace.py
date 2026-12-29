@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 try:
@@ -81,7 +82,7 @@ def test_maturin_mixed_project_preserves_import_and_splits_versions() -> None:
     assert metadata["name"] == "requests-native"
     assert metadata["requires-python"] == ">=3.10"
     assert metadata["dynamic"] == ["version"]
-    assert workspace_version() == "1.1.1"
+    assert workspace_version() == "1.1.2"
     assert metadata["dependencies"] == [
         "charset_normalizer>=2,<4",
         "idna>=2.5,<4",
@@ -122,3 +123,13 @@ def test_public_rust_example_uses_the_package_and_library_names() -> None:
     assert "use requests_native::Client;" in readme
     assert "use requests_native::blocking::Client;" in readme
     assert "https://crates.io/crates/requests-native" in readme
+
+
+def test_readme_links_work_on_package_pages() -> None:
+    # PyPI does not resolve links relative to the repository.
+    for path in sorted(ROOT.glob("README*.md")):
+        readme = path.read_text()
+        links = re.findall(r"\]\(([^)]+)\)|(?:href|src)=\"([^\"]+)\"", readme)
+        assert links
+        for link in links:
+            assert "".join(link).startswith("https://"), (path.name, link)

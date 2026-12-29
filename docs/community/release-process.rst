@@ -4,11 +4,10 @@ Release process
 ===============
 
 Requests Native releases belong to the independent rewrite, not PSF Requests.
-The Rust workspace and Python distribution metadata are aligned at ``1.1.1``,
-which changes the runtime. The import compatibility version stays ``2.34.2``.
-Python publication is planned for the coming days while publishing setup is
-finalized. Source installation targets ``v1.1.1``; no complete stable Python
-artifact set is qualified. The old beta remains a historical GitHub release.
+The Rust workspace and Python distribution metadata are aligned at ``1.1.2``,
+the first release on PyPI, with the same runtime as ``1.1.1``. The import
+compatibility version stays ``2.34.2``. The old beta remains a historical GitHub
+release.
 Stable Python metadata alone does not qualify registry publication.
 The installed Python import remains ``requests`` and ``requests.__version__`` remains
 ``2.34.2`` as the compatibility baseline.
@@ -29,6 +28,26 @@ Rust core publication
 The job repackages the commit, requires the reviewed digest, tests the
 extracted archive, and only then exposes the registry token. It verifies the
 public registry checksum afterwards. Tag the same commit once it succeeds.
+
+Python publication
+------------------
+
+``Validate release artifacts`` builds and publishes the version recorded in
+``Cargo.toml``. PyPI trusts this repository, workflow ``publish.yml`` and
+environment ``pypi`` as a Trusted Publisher, so no token is stored.
+
+1. Merge the release commit to ``main`` and wait for its ``Tests`` run to pass.
+2. Record the performance evidence in the ``publication-gates`` job: the GitHub
+   release that holds the raw reports, the archive name and SHA256, and the
+   measured commit. ``scripts/check_release_evidence.py`` recomputes the decision
+   and rejects evidence when anything but this project's version changed in the
+   packaged runtime since it was measured.
+3. Dispatch the workflow on ``main`` with ``publish_pypi`` enabled and the
+   ``Tests`` run ID as ``source_run_id``.
+4. After the 23 wheels, the source distribution and the gates have passed,
+   approve the protected ``pypi`` deployment.
+
+A version on PyPI cannot be replaced. Tag the same commit once it succeeds.
 
 Documentation-only 1.0.1 publication (historical)
 -------------------------------------------------
@@ -128,17 +147,14 @@ original sdist and wheel fan-out; preserving only the assembled release-set
 does not satisfy the current reuse path. Download required evidence before
 expiry if account setup will take longer than the retention period.
 
-The original 1.0.0 full-release workflow stores a ``release-set`` artifact for review. Both
-``publish_pypi`` and ``publish_crates`` default to false; version tags do not
-start registry publishing. Publication requires an explicit manual dispatch on
-``main``, the exact ``1.0.0`` candidate source, and successful ``source_run_id``
-and ``performance_run_id`` qualification runs at that same commit. The workflow
-recomputes the full performance decision from the preserved raw paired reports
-with the candidate's evaluator and the unchanged 20% budget. A same-source
-control, smoke result, stale evaluator or missing evidence cannot qualify it.
-The first stable upload requires the immutable beta baseline
-``2146b22ed25951a5483cbb13d69dc551f99ff352``; choosing another baseline cannot
-bypass this publication gate.
+The full-release workflow stores a ``release-set`` artifact for review.
+``publish_pypi`` defaults to false; version tags do not start registry
+publishing. Publication requires an explicit manual dispatch on ``main`` at the
+exact release commit and a successful ``source_run_id`` at that same commit. The
+workflow recomputes the full performance decision from the preserved raw paired
+reports with the evaluator of the release commit and the unchanged 20% budget. A
+same-source control, smoke result, different evaluator, changed runtime or
+missing evidence cannot qualify it.
 
 The separate ``Qualify and publish immutable stable core`` workflow qualifies
 only the Rust core at ``c1087413e54b7817a05d4080c3aaeca8e5c27db0``. It does not
@@ -184,15 +200,11 @@ have no environment secrets. Repository administrators remain trusted to manage
 these protection rules. Missing environments are a failure; the workflow does
 not rely on automatically created environments.
 
-The owner must complete PyPI account and publisher setup before Python publication.
-For PyPI, enable two-factor authentication and configure a pending Trusted
-Publisher for project ``requests-native``, owner ``puneet-chandna``, repository
-``requests-native``, workflow ``publish.yml`` and environment ``pypi``.
-`PyPI pending publishers <https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/>`_
-support the first upload without storing a long-lived token. They do not reserve
-the package name. The protected job rechecks the complete release set immediately
-before upload and publishes only its 23 wheels and sdist; the manifest is retained
-as qualification evidence.
+PyPI is configured with a Trusted Publisher for project ``requests-native``,
+owner ``puneet-chandna``, repository ``requests-native``, workflow ``publish.yml``
+and environment ``pypi``. The protected job rechecks the complete release set
+immediately before upload and publishes only its 23 wheels and sdist; the
+manifest is retained as qualification evidence.
 
 `crates.io Trusted Publishing <https://crates.io/docs/trusted-publishing>`_
 requires an existing crate. The owner has stored the bootstrap token as the

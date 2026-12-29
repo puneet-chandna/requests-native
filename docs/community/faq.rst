@@ -15,20 +15,18 @@ at `github.com/psf/requests <https://github.com/psf/requests>`_.
 Can I install it from PyPI?
 ---------------------------
 
-Not yet. PyPI publication is planned for the coming days; publishing setup is
-being finalized. The Python distribution is not published to PyPI yet. The
-Rust core ``requests-native`` version ``1.1.1`` fixes a security bug in
-uploads that a server answers early, makes blocking requests cheaper and keeps
-the public API of 1.0.0. See
-`crates.io <https://crates.io/crates/requests-native>`_ and
-:ref:`install` for the Rust dependency and ``v1.1.1`` Python source.
+Yes, with ``python -m pip install requests-native``. Version ``1.1.2`` is the
+first release on `PyPI <https://pypi.org/project/requests-native/>`_. Use a fresh
+environment without upstream ``requests``, because both own the same import
+paths. The Rust crate of the same name is on
+`crates.io <https://crates.io/crates/requests-native>`_. See :ref:`install`.
 
 Why does it report version 2.34.2?
 ----------------------------------
 
 The import surface reports ``requests.__version__ == "2.34.2"`` for strict
 compatibility. The distinct ``requests-native`` distribution uses version
-``1.1.1`` metadata; the Cargo package also uses ``1.1.1``.
+``1.1.2`` metadata; the Cargo package also uses ``1.1.2``.
 The existing ``v1.0.0-beta`` release retains its original ``1.0.0b1`` /
 ``1.0.0-beta.1`` archives and manifest.
 
@@ -37,14 +35,17 @@ Does every request use Rust?
 
 Pristine built-in ``Session`` and ``HTTPAdapter`` traffic uses the native Rust
 transport. Unsupported custom adapters, subclasses, monkeypatches, and dynamic
-extension behavior fall back before native I/O begins. See ``PORTING.md`` in
-the repository for the current evidence and boundary.
+extension behavior fall back before native I/O begins. Replacing
+``socket.socket``, ``socket.getaddrinfo`` or urllib3's ``create_connection`` is
+a known exception: it is not detected, so tools that block, redirect or record
+network access that way do not see native requests. See ``PORTING.md`` in the
+repository for the current evidence and boundary.
 
 Are all Requests integrations supported?
 ----------------------------------------
 
-Not every extension behavior is qualified. Current Windows checks passed
-without accepted TLS failures. Historical
+Not every extension behavior is qualified. Current Windows checks pass
+with no TLS failures. Historical
 `issue #1 <https://github.com/puneet-chandna/requests-native/issues/1>`_ remains
 open without a reproduced cause; those checks do not prove it fixed. Test
 integrations with your own workload. The `readiness record

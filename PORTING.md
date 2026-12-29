@@ -411,8 +411,11 @@ Admission runs in one of two modes:
   the start of admission. Tests of that contract request it through the
   `strict_admission` fixture.
 
-In-place mutation of an existing function or descriptor is therefore the one
-kind of customization the default mode does not detect. Both modes keep the same
+In-place mutation of an existing function or descriptor is therefore not
+detected in the default mode. A known gap in both modes is replacing
+`socket.socket`, `socket.getaddrinfo` or urllib3's
+`util.connection.create_connection`: the native transport opens its own sockets
+and does not call the replacement. Both modes keep the same
 manager, pool, retry, timeout, TLS, proxy, cookie and response behavior. Direct
 calls to public adapter methods continue to use the visible urllib3 objects.
 Pickling omits Rust shadow state and recreates it lazily. `close()` clears both
@@ -1078,7 +1081,7 @@ separate. The existing `v1.0.0-beta` archives and manifest retain their original
 `1.0.0b1` / `1.0.0-beta.1` identity:
 
 - the stable candidate Python distribution and Cargo package are
-  `requests-native` version `1.1.1`, the Python import stays
+  `requests-native` version `1.1.2`, the Python import stays
   `requests`, and `requests.__version__` stays `2.34.2` solely as the strict
   Requests compatibility baseline;
 - Python requirement, language/platform classifiers, dependencies, and the

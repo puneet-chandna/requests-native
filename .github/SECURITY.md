@@ -1,7 +1,8 @@
 <!-- Requests Native modification notice: this retained file differs from Requests 2.34.2. -->
 # Security policy
 
-Rust core 1.1.1 is the current stable release; Python publication on PyPI is planned and remains pending.
+Version 1.1.2 is the current stable release on PyPI and crates.io. Python requests in 1.1.0 and earlier
+have a known security bug in uploads that a server answers early; update to 1.1.2.
 
 To report a suspected vulnerability privately, use the repository's
 **Security** tab and choose **Report a vulnerability** when available.

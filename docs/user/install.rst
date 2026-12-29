@@ -5,13 +5,10 @@
 Installing Requests Native
 ==========================
 
-The Rust core ``requests-native`` version ``1.1.1`` fixes a security bug in
-uploads that a server answers early, makes blocking requests cheaper and keeps
-the public API of 1.0.0.
-PyPI publication is planned for the coming days; publishing setup is being
-finalized. The Python distribution is not published to PyPI yet. Install the
-``v1.1.1`` Python source below; stable Python wheels are not included
-in that release.
+Version ``1.1.2`` is the first release on PyPI. It runs the same code as
+``1.1.1``, which fixed a security bug in uploads that a server answers early.
+The Rust crate and the Python package share the name ``requests-native`` and
+the version.
 
 Install the stable Rust crate
 -----------------------------
@@ -19,37 +16,44 @@ Install the stable Rust crate
 Use Rust 1.98.1 or newer and add this dependency to ``Cargo.toml``::
 
     [dependencies]
-    requests-native = "1.1.1"
+    requests-native = "1.1.2"
 
 The Rust import is ``requests_native``. Async clients use Tokio; the blocking
 client is available with default features. See the repository README for both
 examples.
 
-Install Python from the 1.1.1 source
-------------------------------------
+Install Python from PyPI
+------------------------
 
-Install CPython 3.10 or later, Git, Rust through
-`rustup <https://rustup.rs/>`_, and a native C/C++ build toolchain. Windows
-requires MSVC Build Tools. Install the pinned compiler and create a fresh
-environment::
+Create a fresh environment with Python 3.10 or later::
 
-    $ rustup toolchain install 1.98.1 --profile minimal
     $ python -m venv .venv
 
-Activate the fresh environment on Linux or macOS::
+Activate it on Linux or macOS::
 
     $ . .venv/bin/activate
 
 On Windows, use ``.venv\Scripts\activate.bat`` in Command Prompt or
-``.venv\Scripts\Activate.ps1`` in PowerShell. Then install the tagged source::
+``.venv\Scripts\Activate.ps1`` in PowerShell. Then install the package::
 
-    $ python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.1"
+    $ python -m pip install requests-native
+
+Ready-made wheels cover CPython 3.10 to 3.15 on Linux x86-64 with glibc 2.34 or
+later, Windows x86-64 and macOS on Apple silicon, and PyPy 3.11 on Linux and
+macOS. On any other system pip builds the source distribution. That needs Rust
+1.98.1 from `rustup <https://rustup.rs/>`_ and a native C/C++ compiler, which on
+Windows means MSVC Build Tools.
+
+To install an unreleased commit or a tag from source, install the same tools
+and Git, then run::
+
+    $ python -m pip install "requests-native @ git+https://github.com/puneet-chandna/requests-native.git@v1.1.2"
 
 Confirm the installed distribution and compatibility identity::
 
     $ python -c "import requests; from importlib.metadata import version; print(version('requests-native'), requests.__version__, requests.__file__)"
 
-The distribution version is ``1.1.1`` and ``requests.__version__`` is
+The distribution version is ``1.1.2`` and ``requests.__version__`` is
 ``2.34.2``. Import it as ``requests``. Python distribution and Requests
 compatibility versions intentionally identify different surfaces.
 
@@ -60,7 +64,7 @@ compatibility versions intentionally identify different surfaces.
    requiring the distribution named ``requests`` can reinstall upstream
    Requests; ``requests-native`` does not satisfy that package requirement.
 
-Current Windows checks passed without accepted TLS failures. Historical
+Current Windows checks pass with no TLS failures. Historical
 `issue #1 <https://github.com/puneet-chandna/requests-native/issues/1>`_ remains
 open without a reproduced cause; those checks do not prove it fixed. Test
 integrations with your own workload and see the `readiness record
@@ -73,8 +77,8 @@ The older `v1.0.0-beta release
 <https://github.com/puneet-chandna/requests-native/releases/tag/v1.0.0-beta>`_
 retains its original ``1.0.0b1`` wheels for Linux x86-64, Windows x86-64 and
 macOS Apple silicon, plus its original source archive and validation manifest.
-These are historical beta artifacts, not stable 1.1.1 wheels. Prefer the
-improved source above. To try a beta wheel, use a separate fresh environment
+These are historical beta artifacts, not stable 1.1.2 wheels. Prefer the
+PyPI release above. To try a beta wheel, use a separate fresh environment
 and install the downloaded file with ``python -m pip install /path/to/downloaded.whl``.
 
 To install official PSF Requests from PyPI instead, follow the
