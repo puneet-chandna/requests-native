@@ -1,6 +1,23 @@
 Release History
 ===============
 
+Unreleased
+----------
+
+- Python requests over reused connections are now faster than original Requests,
+  and one-off requests take about the same time. See
+  ``docs/dev/release-readiness.md`` for the measurement.
+- Blocking requests run entirely on the calling thread, without handing work to
+  a reactor thread. Small pooled requests take about half the time of 1.1.0.
+- An adapter is registered with the native transport on its first send instead
+  of when it is built. Changes made to its pool manager before that still select
+  the Python transport.
+- ``Response.content`` reads a body of known length straight into the returned
+  bytes, and streamed chunks are copied once.
+- Reading a compressed raw response to its end with a decoder from urllib3 1.26
+  no longer fails.
+
+
 Requests Native 1.1.0 (2026-12-29)
 ----------------------------------
 

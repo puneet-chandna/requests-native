@@ -567,3 +567,50 @@ server.server_close()
     assert rewrite.observations["result"]["repr"] == repr(
         ["NativeAdapterRaw", [50000], pieces, pieces, pieces]
     )
+
+
+def test_decoders_without_a_bounded_read_decode_the_whole_body():
+    source = r"""
+import gzip
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import urllib3.response
+
+import requests
+
+packed = gzip.compress(bytes(index % 251 for index in range(300_000)), mtime=0)
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(packed)))
+        self.end_headers()
+        self.wfile.write(packed)
+    def log_message(self, *args):
+        pass
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+session = requests.Session()
+session.trust_env = False
+# Decoders of urllib3 1.26 have no such attribute.
+for name in ("GzipDecoder", "ContentDecoder"):
+    decoder = getattr(urllib3.response, name)
+    if "has_unconsumed_tail" in vars(decoder):
+        del decoder.has_unconsumed_tail
+raw = session.get("http://127.0.0.1:%d/" % server.server_port, stream=True).raw
+body = raw.read(decode_content=True)
+result = [type(raw).__name__, len(body), body == gzip.decompress(packed), raw.read()]
+side_effects = []
+server.shutdown()
+server.server_close()
+"""
+
+    rewrite = run_rewrite_case({"source": source})
+
+    assert rewrite.observations["exception"] is None, rewrite.observations
+    assert rewrite.observations["result"]["repr"] == repr(
+        ["NativeAdapterRaw", 300_000, True, b""]
+    )
