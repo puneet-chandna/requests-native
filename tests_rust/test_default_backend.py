@@ -215,6 +215,28 @@ def test_default_overflowing_content_length_returns_head_then_body_error() -> No
     assert len(server.handler_results) == 1
 
 
+def test_default_incomplete_body_error_repeats_on_second_content_read() -> None:
+    def handler(sock):
+        request = consume_socket_content(sock, timeout=0.5)
+        sock.sendall(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\npartial"
+        )
+        return request
+
+    server = Server(handler)
+    with server as (host, port):
+        response = requests.get(f"http://{host}:{port}/", stream=True)
+        assert response.status_code == 200
+        with pytest.raises(requests.exceptions.ChunkedEncodingError):
+            response.content
+        # The body ended early, so reading again must raise again rather
+        # than return the empty body a finished download would give.
+        with pytest.raises(requests.exceptions.ChunkedEncodingError):
+            response.content
+
+    assert len(server.handler_results) == 1
+
+
 def test_default_conflicting_numeric_content_length_is_exact_invalid_header() -> None:
     def handler(sock):
         request = consume_socket_content(sock, timeout=0.5)
