@@ -423,6 +423,9 @@ struct NativeAdapterRaw {
     original_response: Py<PyAny>,
     overflowing_content_length: Option<String>,
     closed: bool,
+    // The error that ended the body, kept so a later read raises it again
+    // instead of looking like a clean, empty body.
+    terminal_error: Option<Py<PyAny>>,
 }
 
 #[cfg(PyPy)]
@@ -4823,6 +4826,7 @@ fn build_python_response(
             original_response,
             overflowing_content_length,
             closed: false,
+            terminal_error: None,
         },
     )?;
     raw.setattr("_request_url", request_url)?;
@@ -5463,8 +5467,15 @@ impl NativeAdapterRaw {
                     )
                 },
             );
+        self.terminal_error = Some(mapped.value(py).clone().unbind());
         self.finish_body_failure();
         mapped
+    }
+
+    fn stored_terminal_error(&self, py: Python<'_>) -> Option<PyErr> {
+        self.terminal_error
+            .as_ref()
+            .map(|error| PyErr::from_value(error.bind(py).clone()))
     }
 
     fn suppresses_urllib3_126_incomplete(&self, py: Python<'_>, error: &std::io::Error) -> bool {
@@ -5485,7 +5496,9 @@ impl NativeAdapterRaw {
             .unwrap_or("")
             .to_ascii_lowercase();
         self.decode_failed = true;
-        map_decoder_error(py, &encoding, error)
+        let mapped = map_decoder_error(py, &encoding, error);
+        self.terminal_error = Some(mapped.value(py).clone().unbind());
+        mapped
     }
 
     fn decode_result<T>(&mut self, py: Python<'_>, result: PyResult<T>) -> PyResult<T> {
@@ -5690,6 +5703,9 @@ impl NativeAdapterRaw {
         if amount == Some(0) {
             return Ok(PyBytes::new(py, b"").into_any().unbind());
         }
+        if let Some(error) = self.stored_terminal_error(py) {
+            return Err(error);
+        }
         if self.closed {
             return Ok(PyBytes::new(py, b"").into_any().unbind());
         }
@@ -5764,11 +5780,13 @@ impl NativeAdapterRaw {
         visit.call(&self.pool)?;
         visit.call(&self.headers)?;
         visit.call(&self.original_response)?;
-        visit.call(&self.decoder)
+        visit.call(&self.decoder)?;
+        visit.call(&self.terminal_error)
     }
 
     fn __clear__(&mut self) {
         self.decoder = None;
+        self.terminal_error = None;
     }
 
     #[getter]
@@ -5907,6 +5925,7 @@ impl NativeAdapterRaw {
 
     fn close(&mut self, py: Python<'_>) -> PyResult<()> {
         self.ensure_origin_thread()?;
+        self.terminal_error = None;
         if let Some(body) = self.body.take() {
             let body = body
                 .into_inner()
@@ -6016,8 +6035,14 @@ impl NativeAdapterStream {
                 let Some(raw) = raw else {
                     return Ok(None);
                 };
-                if raw.bind(py).try_borrow()?.closed {
-                    return Ok(None);
+                {
+                    let raw_state = raw.bind(py).try_borrow()?;
+                    if let Some(error) = raw_state.stored_terminal_error(py) {
+                        return Err(error);
+                    }
+                    if raw_state.closed {
+                        return Ok(None);
+                    }
                 }
                 if let Some(amount) = &amount
                     && asks_for_whole_body(amount.bind(py), raw.bind(py))?
